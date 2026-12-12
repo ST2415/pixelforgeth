@@ -28,6 +28,7 @@ export function PixelDropzone({
 }: PixelDropzoneProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [isHit, setIsHit] = useState(false);
   const { playClick, playHammer } = useSound();
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -40,12 +41,18 @@ export function PixelDropzone({
     setIsDragging(false);
   };
 
+  const triggerHit = () => {
+    setIsHit(true);
+    window.setTimeout(() => setIsHit(false), 320);
+  };
+
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
     const dropped = Array.from(e.dataTransfer.files);
     if (dropped.length > 0) {
       playHammer();
+      triggerHit();
       onFilesSelected(dropped);
     }
   };
@@ -53,6 +60,7 @@ export function PixelDropzone({
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
       playHammer();
+      triggerHit();
       onFilesSelected(Array.from(e.target.files));
       e.target.value = '';
     }
@@ -77,12 +85,10 @@ export function PixelDropzone({
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        style={{
-          borderColor: isDragging ? accentColor : '#36384a',
-        }}
-        className={`rpg-window p-6 sm:p-10 text-center cursor-pointer transition-colors select-none ${
-          isDragging ? 'bg-[#2f3244]' : 'hover:border-[#ffd780]'
-        }`}
+        style={{ '--accent': accentColor } as React.CSSProperties}
+        className={`rpg-window pf-dropzone p-6 sm:p-10 text-center cursor-pointer select-none ${
+          isDragging ? 'is-dragging' : ''
+        } ${isHit ? 'is-hit' : ''}`}
       >
         <input
           ref={inputRef}
@@ -95,12 +101,12 @@ export function PixelDropzone({
 
         <div className="flex justify-center mb-4">
           <div className="p-3 bg-[#1d1f29] border-2 border-[#36384a]">
-            <PixelAnvilIcon size={56} animated />
+            <PixelAnvilIcon size={isDragging ? 72 : 56} animated />
           </div>
         </div>
 
         <h2 className="text-lg sm:text-xl font-bold text-white mb-2">
-          🔥 โยนวัตถุดิบ (ไฟล์) ลงในเตาหลอม
+          {isDragging ? '⚒️ ปล่อยเลย! เตาหลอมพร้อมแล้ว' : '🔥 โยนวัตถุดิบ (ไฟล์) ลงในเตาหลอม'}
         </h2>
         <p className="text-xs sm:text-sm text-[#a7b1c1] mb-4">
           ลากไฟล์มาวางในกล่องนี้ หรือ <span className="text-[#ffd780] underline">คลิกเพื่อเปิดกระเป๋าเลือกไฟล์</span>
@@ -138,7 +144,7 @@ export function PixelDropzone({
             {files.map((file, idx) => (
               <li
                 key={`${file.name}-${idx}`}
-                className="flex items-center justify-between gap-3 bg-[#1d1f29] px-3 py-2 border-2 border-[#36384a] text-xs sm:text-sm"
+                className="pf-item-in flex items-center justify-between gap-3 bg-[#1d1f29] px-3 py-2 border-2 border-[#36384a] text-xs sm:text-sm"
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="text-[#ffd780] shrink-0">🧱</span>

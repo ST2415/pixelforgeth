@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { PixelAnvilIcon } from '@/components/ui/PixelAnvilIcon';
 import { useSound } from '@/components/context/SoundContext';
+import { GameHud } from '@/components/game/GameHud';
 
 export function RpgHeader() {
   const { sfxEnabled, toggleSfx, playClick } = useSound();
@@ -25,9 +26,6 @@ export function RpgHeader() {
               <span className="font-pixel text-sm sm:text-base text-[#ffd780] tracking-wider">
                 PIXELFORGETH
               </span>
-              <span className="hidden md:inline-block font-pixel text-[9px] px-1.5 py-0.5 bg-[#36384a] text-[#7ee4e3]">
-                LV.16
-              </span>
             </div>
             <p className="text-[11px] text-[#a7b1c1] hidden sm:block">
               โรงตีเหล็กจัดการไฟล์สารพัดประโยชน์ • pixelforgeth.com
@@ -37,20 +35,14 @@ export function RpgHeader() {
 
         {/* แถบสถานะ RPG ขวา */}
         <div className="flex items-center gap-3 sm:gap-4">
-          {/* หลอดพลัง PRIVACY SHIELD */}
-          <div className="hidden md:flex flex-col gap-1 bg-[#1d1f29] px-3 py-1.5 border-2 border-[#36384a]">
-            <div className="flex items-center justify-between gap-3">
-              <span className="font-pixel text-[9px] text-[#99ff88]">
-                PRIVACY SHIELD: 100%
-              </span>
-              <span className="font-pixel text-[8px] text-[#a7b1c1]">LOCAL ONLY</span>
-            </div>
-            <div className="w-44 h-2.5 bg-[#111218] border border-[#36384a] p-[1px] flex gap-[2px]">
-              {Array.from({ length: 10 }).map((_, i) => (
-                <div key={i} className="flex-1 h-full bg-[#99ff88]" />
-              ))}
-            </div>
-          </div>
+          {/* Privacy reminder + live player status */}
+          <span
+            className="hidden lg:inline-flex items-center gap-1.5 font-pixel text-[8px] text-[#99ff88] px-2.5 py-2 bg-[#1d1f29] border-2 border-[#36384a]"
+            title="ไฟล์ทั้งหมดประมวลผลในเบราว์เซอร์ของคุณ"
+          >
+            🛡️ LOCAL ONLY
+          </span>
+          <GameHud />
 
           {/* ปุ่มเปิด/ปิดเสียง 8-bit */}
           <button

@@ -58,6 +58,15 @@ class RetroSoundEngine {
     this.playTone(1320, 0.15, 'triangle', 0.06, 0.04);
   }
 
+  public playFanfare() {
+    // Longer victory tune for a real level up
+    const notes = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5, 1318.5];
+    notes.forEach((freq, index) => {
+      this.playTone(freq, 0.12, 'square', 0.07, index * 0.08);
+    });
+    this.playTone(1568, 0.35, 'triangle', 0.06, notes.length * 0.08);
+  }
+
   public playLevelUp() {
     // เมโลดี้ Level Up!
     const notes = [523.25, 659.25, 783.99, 1046.5];

@@ -10,6 +10,7 @@ interface SoundContextValue {
   playClick: () => void;
   playHammer: () => void;
   playLevelUp: () => void;
+  playFanfare: () => void;
 }
 
 const SoundContext = createContext<SoundContextValue | null>(null);
@@ -43,6 +44,10 @@ export function SoundProvider({ children }: { children: React.ReactNode }) {
     if (sfxEnabled) soundEngine.playLevelUp();
   }, [sfxEnabled]);
 
+  const playFanfare = useCallback(() => {
+    if (sfxEnabled) soundEngine.playFanfare();
+  }, [sfxEnabled]);
+
   return (
     <SoundContext.Provider
       value={{
@@ -52,6 +57,7 @@ export function SoundProvider({ children }: { children: React.ReactNode }) {
         playClick,
         playHammer,
         playLevelUp,
+        playFanfare,
       }}
     >
       {children}
