@@ -1,0 +1,323 @@
+'use client';
+
+import React, { useState } from 'react';
+import { PDFDocument } from 'pdf-lib';
+import { PixelDropzone } from '@/components/ui/PixelDropzone';
+import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
+import { LootCard, ForgedLootItem } from '@/components/ui/LootCard';
+import { downloadAsZip } from '@/lib/zipHelper';
+import { useSound } from '@/components/context/SoundContext';
+
+type PdfCompressMode = 'rasterize' | 'structure';
+
+async function compressPdfStructureOnly(file: File): Promise<ForgedLootItem> {
+  const arrayBuffer = await file.arrayBuffer();
+  const pdfDoc = await PDFDocument.load(arrayBuffer, { ignoreEncryption: true });
+
+  // ล้าง Metadata ส่วนเกินเพื่อลดขนาดไฟล์โครงสร้าง
+  pdfDoc.setTitle('');
+  pdfDoc.setAuthor('');
+  pdfDoc.setSubject('');
+  pdfDoc.setKeywords([]);
+  pdfDoc.setProducer('PIXELFORGETH');
+  pdfDoc.setCreator('PIXELFORGETH');
+  
+  const bytes = await pdfDoc.save({ useObjectStreams: true });
+  const blob = new Blob([new Uint8Array(bytes)], { type: 'application/pdf' });
+  const baseName = file.name.replace(/\.pdf$/i, '');
+
+  return {
+    id: `${file.name}-${Date.now()}-${Math.random()}`,
+    originalName: file.name,
+    outputName: `${baseName}_forged.pdf`,
+    originalSize: file.size,
+    outputSize: blob.size,
+    blob,
+  };
+}
+
+async function compressPdfByRasterizing(
+  file: File,
+  qualityPercent: number,
+  scale: number,
+  onStepProgress?: (ratio: number) => void
+): Promise<ForgedLootItem> {
+  // โหลด pdfjs-dist เฉพาะฝั่ง Client
+  const pdfjsLib = await import('pdfjs-dist');
+  if (typeof window !== 'undefined' && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
+  }
+
+  const arrayBuffer = await file.arrayBuffer();
+  const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
+  const srcPdf = await loadingTask.promise;
+  const outPdf = await PDFDocument.create();
+
+  const totalPages = srcPdf.numPages;
+  const jpegQuality = Math.max(0.1, Math.min(1, qualityPercent / 100));
+
+  for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+    const page = await srcPdf.getPage(pageNum);
+    const viewport = page.getViewport({ scale });
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.floor(viewport.width));
+    canvas.height = Math.max(1, Math.floor(viewport.height));
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Cannot create 2D canvas context');
+    }
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    await page.render({
+      canvas,
+      canvasContext: ctx,
+      viewport,
+    }).promise;
+
+    const jpgDataUrl = canvas.toDataURL('image/jpeg', jpegQuality);
+    const base64Data = jpgDataUrl.split(',')[1];
+    const binaryStr = atob(base64Data);
+    const jpgBytes = new Uint8Array(binaryStr.length);
+    for (let i = 0; i < binaryStr.length; i++) {
+      jpgBytes[i] = binaryStr.charCodeAt(i);
+    }
+
+    const embeddedJpg = await outPdf.embedJpg(jpgBytes);
+    const origViewport = page.getViewport({ scale: 1 });
+    const outPage = outPdf.addPage([origViewport.width, origViewport.height]);
+
+    outPage.drawImage(embeddedJpg, {
+      x: 0,
+      y: 0,
+      width: origViewport.width,
+      height: origViewport.height,
+    });
+
+    onStepProgress?.(pageNum / totalPages);
+  }
+
+  const pdfBytes = await outPdf.save({ useObjectStreams: true });
+  const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
+  const baseName = file.name.replace(/\.pdf$/i, '');
+
+  return {
+    id: `${file.name}-${Date.now()}-${Math.random()}`,
+    originalName: file.name,
+    outputName: `${baseName}_compressed.pdf`,
+    originalSize: file.size,
+    outputSize: blob.size,
+    blob,
+  };
+}
+
+export function PdfCompressWorkspace() {
+  const [files, setFiles] = useState<File[]>([]);
+  const [mode, setMode] = useState<PdfCompressMode>('rasterize');
+  const [quality, setQuality] = useState<number>(70);
+  const [scale, setScale] = useState<number>(1.25);
+  const [isCrafting, setIsCrafting] = useState<boolean>(false);
+  const [progress, setProgress] = useState<number>(0);
+  const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
+
+  const { playClick, playHammer, playLevelUp } = useSound();
+
+  const handleFilesSelected = (incoming: File[]) => {
+    const validPdfs = incoming.filter(
+      (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
+    );
+    setFiles((prev) => [...prev, ...validPdfs]);
+  };
+
+  const handleStartCrafting = async () => {
+    if (files.length === 0 || isCrafting) return;
+
+    playHammer();
+    setIsCrafting(true);
+    setProgress(5);
+    setLootItems([]);
+
+    const results: ForgedLootItem[] = [];
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      try {
+        const forged =
+          mode === 'structure'
+            ? await compressPdfStructureOnly(file)
+            : await compressPdfByRasterizing(file, quality, scale, (fileRatio) => {
+                const overall = ((i + fileRatio) / files.length) * 100;
+                setProgress(Math.round(overall));
+              });
+
+        results.push(forged);
+        playHammer();
+      } catch (err) {
+        console.error(err);
+      }
+      setProgress(Math.round(((i + 1) / files.length) * 100));
+    }
+
+    setTimeout(() => {
+      setLootItems(results);
+      setIsCrafting(false);
+      playLevelUp();
+    }, 200);
+  };
+
+  const handleDownloadAllZip = async () => {
+    if (lootItems.length === 0) return;
+    playClick();
+    await downloadAsZip(
+      lootItems.map((item) => ({
+        filename: item.outputName,
+        blob: item.blob,
+      })),
+      'pixelforgeth_compressed_pdfs.zip'
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="rpg-panel p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <span className="font-pixel text-[10px] px-2.5 py-1 bg-[#7ee4e3] text-[#1d1f29]">
+            PDF TOME
+          </span>
+          <span className="font-pixel text-[10px] px-2.5 py-1 bg-[#99ff88] text-[#1d1f29]">
+            100% CLIENT-SIDE
+          </span>
+        </div>
+        <h1 className="text-xl sm:text-2xl font-bold text-white mt-2">
+          📜 ย่อขนาดไฟล์ PDF (Compress PDF)
+        </h1>
+        <p className="text-sm text-[#a7b1c1] mt-1">
+          ลดขนาดไฟล์ PDF ในเบราว์เซอร์ เหมาะสำหรับไฟล์ที่มีรูปภาพหรือหน้าสแกนขนาดใหญ่ โดยไม่ส่งไฟล์ออกนอกเครื่อง
+        </p>
+      </div>
+
+      <PixelDropzone
+        accept="application/pdf,.pdf"
+        acceptLabel="PDF"
+        files={files}
+        onFilesSelected={handleFilesSelected}
+        onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
+        onClearAll={() => {
+          setFiles([]);
+          setLootItems([]);
+        }}
+        accentColor="#7ee4e3"
+      />
+
+      <div className="rpg-window p-5 sm:p-6 space-y-5">
+        <div className="flex items-center justify-between border-b-2 border-[#36384a] pb-3">
+          <h2 className="font-pixel text-xs text-[#ffd780]">⚒️ PDF FORGE SETTINGS</h2>
+          <span className="text-xs text-[#a7b1c1]">เลือกโหมดการย่อขนาด PDF</span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <div className="bg-[#1d1f29] p-4 border-2 border-[#36384a]">
+            <label htmlFor="pdf-mode" className="block text-xs sm:text-sm font-bold text-white mb-2">
+              โหมดการบีบอัด
+            </label>
+            <select
+              id="pdf-mode"
+              value={mode}
+              onChange={(e) => {
+                playClick();
+                setMode(e.target.value as PdfCompressMode);
+              }}
+              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none"
+            >
+              <option value="rasterize">บีบอัดภาพในแต่ละหน้า (ลดขนาดได้มาก)</option>
+              <option value="structure">คงข้อความ & ล้าง Metadata (ไม่แปลงเป็นภาพ)</option>
+            </select>
+          </div>
+
+          <div className="bg-[#1d1f29] p-4 border-2 border-[#36384a]">
+            <div className="flex items-center justify-between mb-2">
+              <label htmlFor="pdf-quality" className="text-xs sm:text-sm font-bold text-white">
+                คุณภาพหน้า (Quality)
+              </label>
+              <span className="font-pixel text-xs text-[#ffd780]">{quality}%</span>
+            </div>
+            <input
+              id="pdf-quality"
+              type="range"
+              min={20}
+              max={95}
+              step={5}
+              disabled={mode === 'structure'}
+              value={quality}
+              onChange={(e) => setQuality(Number(e.target.value))}
+              className="w-full pixel-slider disabled:opacity-40"
+            />
+          </div>
+
+          <div className="bg-[#1d1f29] p-4 border-2 border-[#36384a]">
+            <label htmlFor="pdf-scale" className="block text-xs sm:text-sm font-bold text-white mb-2">
+              ความละเอียดการเรนเดอร์
+            </label>
+            <select
+              id="pdf-scale"
+              disabled={mode === 'structure'}
+              value={scale}
+              onChange={(e) => {
+                playClick();
+                setScale(Number(e.target.value));
+              }}
+              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none disabled:opacity-40"
+            >
+              <option value={1}>ประหยัดสูงสุด (1.0x)</option>
+              <option value={1.25}>สมดุล (1.25x — แนะนำ)</option>
+              <option value={1.5}>คมชัดสูง (1.5x)</option>
+            </select>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          disabled={files.length === 0 || isCrafting}
+          onClick={handleStartCrafting}
+          className="pixel-btn-gold w-full py-4 px-6 text-sm sm:text-base font-bold flex items-center justify-center gap-3"
+        >
+          <span>🔥 เริ่มตีเหล็ก PDF</span>
+          <span className="font-pixel text-xs">(COMPRESS PDF)</span>
+        </button>
+      </div>
+
+      {isCrafting && <PixelProgressBar progress={progress} />}
+
+      {lootItems.length > 0 && !isCrafting && (
+        <section className="space-y-4">
+          <div className="rpg-panel p-4 flex flex-wrap items-center justify-between gap-3 border-[#99ff88]">
+            <div>
+              <h2 className="font-pixel text-xs text-[#99ff88]">
+                LEVEL UP! PDF FORGED ({lootItems.length} ITEMS)
+              </h2>
+              <p className="text-xs text-[#a7b1c1]">
+                ประมวลผลไฟล์ PDF เสร็จสิ้น พร้อมเก็บเข้ากระเป๋า
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleDownloadAllZip}
+              className="pixel-btn-gold px-4 py-2.5 text-xs sm:text-sm font-bold"
+            >
+              📦 เก็บยกกล่อง (ZIP)
+            </button>
+          </div>
+
+          <div className="space-y-3">
+            {lootItems.map((item) => (
+              <LootCard key={item.id} item={item} />
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
