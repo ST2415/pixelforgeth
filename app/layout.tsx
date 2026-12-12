@@ -4,6 +4,9 @@ import './globals.css';
 import { SoundProvider } from '@/components/context/SoundContext';
 import { RpgHeader } from '@/components/layout/RpgHeader';
 import { SkillSidebar } from '@/components/layout/SkillSidebar';
+import { GameProvider } from '@/components/context/GameContext';
+import { GameOverlays } from '@/components/game/GameOverlays';
+import { PixelAmbient } from '@/components/game/PixelAmbient';
 
 const pressStart2P = Press_Start_2P({
   weight: '400',
@@ -44,12 +47,14 @@ export default function RootLayout({
     >
       <body className="min-h-screen flex flex-col selection:bg-[#ffd780] selection:text-[#1d1f29]">
         <SoundProvider>
+          <GameProvider>
+          <PixelAmbient />
           <RpgHeader />
-          <div className="flex-1 flex flex-col lg:flex-row max-w-[1440px] w-full mx-auto">
+          <div className="relative z-[1] flex-1 flex flex-col lg:flex-row max-w-[1440px] w-full mx-auto">
             <SkillSidebar />
             <main className="flex-1 p-4 sm:p-6 lg:p-8 min-w-0">{children}</main>
           </div>
-          <footer className="bg-[#222431] border-t-4 border-[#36384a] mt-12 relative">
+          <footer className="bg-[#222431] border-t-4 border-[#36384a] mt-12 relative z-[1]">
             <div className="h-1.5 w-full grid grid-cols-4">
               <div className="bg-[#ffd780]" />
               <div className="bg-[#42a5f5]" />
@@ -66,6 +71,8 @@ export default function RootLayout({
               </div>
             </div>
           </footer>
+          <GameOverlays />
+          </GameProvider>
         </SoundProvider>
       </body>
     </html>

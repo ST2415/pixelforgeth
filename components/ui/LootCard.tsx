@@ -1,8 +1,22 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { formatBytes, calculateSavedPercent } from '@/lib/formatBytes';
 import { useSound } from '@/components/context/SoundContext';
+import { useGame } from '@/components/context/GameContext';
+import { getRarity } from '@/lib/gameLogic';
+
+// Fixed directions for the reveal burst (Epic and Legendary only)
+const BURST = [
+  [-34, -30],
+  [0, -42],
+  [34, -30],
+  [-44, 0],
+  [44, 0],
+  [-34, 30],
+  [0, 42],
+  [34, 30],
+];
 
 export interface ForgedLootItem {
   id: string;
@@ -22,8 +36,16 @@ interface LootCardProps {
 
 export function LootCard({ item }: LootCardProps) {
   const { playClick } = useSound();
+  const { awardForge } = useGame();
   const savedPercent = calculateSavedPercent(item.originalSize, item.outputSize);
   const isCritical = savedPercent >= 50;
+  const rarity = getRarity(savedPercent);
+  const showBurst = rarity.key === 'epic' || rarity.key === 'legendary';
+
+  // Every forged file gives XP once (awardForge ignores repeated ids).
+  useEffect(() => {
+    awardForge(item.id, item.originalSize, item.outputSize);
+  }, [awardForge, item.id, item.originalSize, item.outputSize]);
 
   const handleDownload = () => {
     playClick();
@@ -38,25 +60,51 @@ export function LootCard({ item }: LootCardProps) {
   };
 
   return (
-    <div className="rpg-window p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+    <div
+      className={`rpg-window pf-loot is-${rarity.key} p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4`}
+      style={{ '--rarity': rarity.color } as React.CSSProperties}
+    >
       <div className="flex items-center gap-3.5 min-w-0 w-full sm:w-auto">
-        {/* รูปตัวอย่างไอเทม */}
-        {item.previewUrl ? (
-          <img
-            src={item.previewUrl}
-            alt={item.outputName}
-            className="w-16 h-16 object-cover bg-[#111218] border-2 border-[#36384a] shrink-0"
-          />
-        ) : (
-          <div className="w-16 h-16 bg-[#111218] border-2 border-[#36384a] flex items-center justify-center text-2xl shrink-0">
-            ✨
-          </div>
-        )}
+        {/* Item preview */}
+        <div className="relative shrink-0">
+          {showBurst &&
+            BURST.map(([dx, dy], i) => (
+              <span
+                key={i}
+                className="pf-spark"
+                style={
+                  {
+                    '--dx': `${dx}px`,
+                    '--dy': `${dy}px`,
+                    backgroundColor: rarity.color,
+                  } as React.CSSProperties
+                }
+              />
+            ))}
+          {item.previewUrl ? (
+            <img
+              src={item.previewUrl}
+              alt={item.outputName}
+              className="w-16 h-16 object-cover bg-[#111218] border-2 border-[#36384a]"
+              style={{ borderColor: rarity.color }}
+            />
+          ) : (
+            <div
+              className="w-16 h-16 bg-[#111218] border-2 border-[#36384a] flex items-center justify-center text-2xl"
+              style={{ borderColor: rarity.color }}
+            >
+              ✨
+            </div>
+          )}
+        </div>
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2 mb-1">
-            <span className="font-pixel text-[8px] px-1.5 py-0.5 bg-[#42a5f5] text-[#1d1f29]">
-              RARE LOOT
+            <span
+              className="font-pixel text-[8px] px-1.5 py-0.5 text-[#1d1f29]"
+              style={{ backgroundColor: rarity.color }}
+            >
+              {rarity.label} LOOT
             </span>
             {savedPercent > 0 ? (
               <span className="font-pixel text-[9px] px-2 py-0.5 bg-[#99ff88] text-[#1d1f29]">
