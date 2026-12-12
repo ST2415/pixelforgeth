@@ -1,0 +1,172 @@
+'use client';
+
+import React, { useRef, useState } from 'react';
+import { PixelAnvilIcon } from './PixelAnvilIcon';
+import { formatBytes } from '@/lib/formatBytes';
+import { useSound } from '@/components/context/SoundContext';
+
+interface PixelDropzoneProps {
+  accept: string;
+  acceptLabel: string;
+  multiple?: boolean;
+  files: File[];
+  onFilesSelected: (newFiles: File[]) => void;
+  onRemoveFile?: (index: number) => void;
+  onClearAll?: () => void;
+  accentColor?: string;
+}
+
+export function PixelDropzone({
+  accept,
+  acceptLabel,
+  multiple = true,
+  files,
+  onFilesSelected,
+  onRemoveFile,
+  onClearAll,
+  accentColor = '#ffd780',
+}: PixelDropzoneProps) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const { playClick, playHammer } = useSound();
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const dropped = Array.from(e.dataTransfer.files);
+    if (dropped.length > 0) {
+      playHammer();
+      onFilesSelected(dropped);
+    }
+  };
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      playHammer();
+      onFilesSelected(Array.from(e.target.files));
+      e.target.value = '';
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => {
+          playClick();
+          inputRef.current?.click();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            playClick();
+            inputRef.current?.click();
+          }
+        }}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        style={{
+          borderColor: isDragging ? accentColor : '#36384a',
+        }}
+        className={`rpg-window p-6 sm:p-10 text-center cursor-pointer transition-colors select-none ${
+          isDragging ? 'bg-[#2f3244]' : 'hover:border-[#ffd780]'
+        }`}
+      >
+        <input
+          ref={inputRef}
+          type="file"
+          accept={accept}
+          multiple={multiple}
+          onChange={handleInputChange}
+          className="hidden"
+        />
+
+        <div className="flex justify-center mb-4">
+          <div className="p-3 bg-[#1d1f29] border-2 border-[#36384a]">
+            <PixelAnvilIcon size={56} animated />
+          </div>
+        </div>
+
+        <h2 className="text-lg sm:text-xl font-bold text-white mb-2">
+          🔥 โยนวัตถุดิบ (ไฟล์) ลงในเตาหลอม
+        </h2>
+        <p className="text-xs sm:text-sm text-[#a7b1c1] mb-4">
+          ลากไฟล์มาวางในกล่องนี้ หรือ <span className="text-[#ffd780] underline">คลิกเพื่อเปิดกระเป๋าเลือกไฟล์</span>
+        </p>
+
+        <div className="inline-flex flex-wrap items-center justify-center gap-2 bg-[#1d1f29] px-3 py-1.5 border-2 border-[#36384a]">
+          <span className="font-pixel text-[9px] text-[#7ee4e3]">SUPPORTED: {acceptLabel}</span>
+          <span className="text-[#36384a]">|</span>
+          <span className="text-xs text-[#99ff88]">🔒 ประมวลผลในเบราว์เซอร์ 100%</span>
+        </div>
+      </div>
+
+      {/* รายการวัตถุดิบที่ใส่เข้าเตาหลอมแล้ว */}
+      {files.length > 0 && (
+        <div className="rpg-panel p-4">
+          <div className="flex items-center justify-between mb-3 pb-2 border-b-2 border-[#36384a]">
+            <span className="font-pixel text-[10px] text-[#ffd780]">
+              RAW MATERIALS ({files.length} ITEMS)
+            </span>
+            {onClearAll && (
+              <button
+                type="button"
+                onClick={() => {
+                  playClick();
+                  onClearAll();
+                }}
+                className="text-xs text-[#a7b1c1] hover:text-white underline"
+              >
+                ล้างวัตถุดิบทั้งหมด
+              </button>
+            )}
+          </div>
+
+          <ul className="space-y-2 max-h-52 overflow-y-auto pr-1">
+            {files.map((file, idx) => (
+              <li
+                key={`${file.name}-${idx}`}
+                className="flex items-center justify-between gap-3 bg-[#1d1f29] px-3 py-2 border-2 border-[#36384a] text-xs sm:text-sm"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-[#ffd780] shrink-0">🧱</span>
+                  <span className="truncate text-white font-medium">{file.name}</span>
+                </div>
+                <div className="flex items-center gap-3 shrink-0">
+                  <span className="font-pixel text-[9px] text-[#a7b1c1]">
+                    {formatBytes(file.size)}
+                  </span>
+                  {onRemoveFile && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playClick();
+                        onRemoveFile(idx);
+                      }}
+                      className="px-2 py-0.5 bg-[#272937] border border-[#36384a] text-[#a7b1c1] hover:text-white hover:border-[#ffd780] text-xs"
+                      aria-label={`Remove ${file.name}`}
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
