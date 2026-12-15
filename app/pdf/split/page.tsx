@@ -1,20 +1,11 @@
 import type { Metadata } from 'next';
-import { ReadyToForgePlaceholder } from '@/components/ui/ReadyToForgePlaceholder';
+import { PdfSplitWorkspace } from '@/components/tools/PdfSplitWorkspace';
 
 export const metadata: Metadata = {
-  title: 'แยกหน้า PDF (Split PDF) ดึงเฉพาะหน้าที่ต้องการออนไลน์',
-  description: 'เลือกแยกเฉพาะหน้าเอกสาร PDF ที่ต้องการออกมาเป็นไฟล์ใหม่บนเบราว์เซอร์ 100%',
+  title: 'แยกหน้า PDF ออนไลน์ ดึงเฉพาะหน้าที่ต้องการ 100% Client-Side',
+  description: 'แยกทุกหน้า ดึงเฉพาะหน้า หรือแบ่งเอกสาร PDF เป็นเล่มย่อยในเบราว์เซอร์ ไม่ส่งไฟล์ขึ้นเซิร์ฟเวอร์',
 };
 
 export default function SplitPdfPage() {
-  return (
-    <ReadyToForgePlaceholder
-      titleTh="แยกหน้า PDF"
-      titleEn="SPLIT PDF"
-      description="เลือกดึงเฉพาะหน้าเอกสารที่ต้องการออกจากไฟล์ PDF ต้นฉบับออกมาเป็นไฟล์ใหม่"
-      category="pdf"
-      accept="application/pdf"
-      acceptLabel="PDF"
-    />
-  );
+  return <PdfSplitWorkspace />;
 }

@@ -1,0 +1,129 @@
+export type OutputMime = 'image/jpeg' | 'image/png' | 'image/webp';
+
+export const MIME_EXT: Record<OutputMime, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+
+export const MIME_LABEL: Record<OutputMime, string> = {
+  'image/jpeg': 'JPG',
+  'image/png': 'PNG',
+  'image/webp': 'WebP',
+};
+
+const MAX_SIDE = 16384; // most browsers cannot make a canvas bigger than this
+
+export class ForgeImageError extends Error {}
+
+export function baseName(fileName: string): string {
+  return fileName.replace(/\.[^/.]+$/, '');
+}
+
+export function fileExt(fileName: string): string {
+  const match = fileName.toLowerCase().match(/\.([a-z0-9]+)$/);
+  return match ? match[1] : '';
+}
+
+/** The output format that matches the input file. Unknown formats become PNG. */
+export function sameFormatMime(file: File): OutputMime {
+  if (file.type === 'image/jpeg') return 'image/jpeg';
+  if (file.type === 'image/webp') return 'image/webp';
+  return 'image/png';
+}
+
+export function loadImage(file: File): Promise<{ img: HTMLImageElement; release: () => void }> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => resolve({ img, release: () => URL.revokeObjectURL(url) });
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new ForgeImageError(`เบราว์เซอร์เปิดไฟล์ "${file.name}" ไม่ได้ (อาจเป็นไฟล์เสียหรือฟอร์แมตที่ไม่รองรับ เช่น HEIC)`));
+    };
+    img.src = url;
+  });
+}
+
+function canvasToBlob(canvas: HTMLCanvasElement, mime: OutputMime, quality: number): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          reject(new ForgeImageError('สร้างไฟล์ภาพไม่สำเร็จ (ภาพอาจใหญ่เกินกว่าที่เบราว์เซอร์รองรับ)'));
+          return;
+        }
+        // Some browsers (for example Safari) cannot write WebP and quietly return PNG.
+        if (blob.type !== mime) {
+          reject(
+            new ForgeImageError(
+              `เบราว์เซอร์นี้สร้างไฟล์ ${MIME_LABEL[mime]} ไม่ได้ กรุณาเลือกฟอร์แมตอื่น`
+            )
+          );
+          return;
+        }
+        resolve(blob);
+      },
+      mime,
+      quality
+    );
+  });
+}
+
+export interface ForgeImageResult {
+  blob: Blob;
+  width: number;
+  height: number;
+  sourceWidth: number;
+  sourceHeight: number;
+}
+
+/**
+ * Draws the image on a fresh canvas and saves it. Drawing on a new canvas
+ * drops all metadata (EXIF, GPS, camera info), so the new file is clean.
+ */
+export async function forgeImage(
+  file: File,
+  options: {
+    mime: OutputMime;
+    quality: number; // 0 to 1, used for JPG and WebP
+    resolveSize?: (sourceWidth: number, sourceHeight: number) => { width: number; height: number };
+  }
+): Promise<ForgeImageResult> {
+  const { img, release } = await loadImage(file);
+
+  try {
+    const sourceWidth = img.naturalWidth || img.width;
+    const sourceHeight = img.naturalHeight || img.height;
+    const target = options.resolveSize
+      ? options.resolveSize(sourceWidth, sourceHeight)
+      : { width: sourceWidth, height: sourceHeight };
+
+    const width = Math.max(1, Math.round(target.width));
+    const height = Math.max(1, Math.round(target.height));
+
+    if (width > MAX_SIDE || height > MAX_SIDE) {
+      throw new ForgeImageError(`ขนาดผลลัพธ์ ${width}×${height}px ใหญ่เกินไป (สูงสุด ${MAX_SIDE}px ต่อด้าน)`);
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new ForgeImageError('เบราว์เซอร์ไม่รองรับ Canvas');
+
+    // JPG has no transparency, so paint white first (otherwise it turns black).
+    if (options.mime === 'image/jpeg') {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, width, height);
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const blob = await canvasToBlob(canvas, options.mime, options.quality);
+    return { blob, width, height, sourceWidth, sourceHeight };
+  } finally {
+    release();
+  }
+}

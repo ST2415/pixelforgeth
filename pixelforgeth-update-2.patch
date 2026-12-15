@@ -1,0 +1,3435 @@
+diff --git a/.gitignore b/.gitignore
+index e0b51f2..65e7a54 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -21,4 +21,6 @@ yarn-error.log*
+ 
+ # typescript
+ *.tsbuildinfo
+-next-env.d.ts
+\ No newline at end of file
++next-env.d.ts
++# ffmpeg engine copied by scripts/copy-ffmpeg-core.mjs
++public/ffmpeg/
+diff --git a/app/globals.css b/app/globals.css
+index 1316161..f966f66 100644
+--- a/app/globals.css
++++ b/app/globals.css
+@@ -978,3 +978,24 @@ html.rainbow-mode { animation: hueSpin 5s steps(10) infinite; }
+ 
+   .pf-ambient { display: none; }
+ }
++
++/* ---------- Forge summary banner ---------- */
++.pf-summary { animation: lootReveal 0.5s steps(5) backwards; }
++
++.pf-summary-bar {
++  flex: 1;
++  height: 14px;
++  display: grid;
++  grid-template-columns: repeat(20, 1fr);
++  gap: 2px;
++  padding: 2px;
++  background-color: var(--border-dark);
++  border: 1px solid var(--border-pixel);
++}
++
++.pf-seg-in { animation: segIn 0.2s steps(2) backwards; }
++
++@keyframes segIn {
++  from { opacity: 0; transform: scaleY(0.2); }
++  to { opacity: 1; transform: none; }
++}
+diff --git a/app/image/compress/page.tsx b/app/image/compress/page.tsx
+index 306dce0..779d455 100644
+--- a/app/image/compress/page.tsx
++++ b/app/image/compress/page.tsx
+@@ -1,330 +1,12 @@
+-'use client';
++import type { Metadata } from 'next';
++import { CompressWorkspace } from '@/components/tools/CompressWorkspace';
+ 
+-import React, { useState, useEffect } from 'react';
+-import { PixelDropzone } from '@/components/ui/PixelDropzone';
+-import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
+-import { LootCard, ForgedLootItem } from '@/components/ui/LootCard';
+-import { downloadAsZip } from '@/lib/zipHelper';
+-import { useSound } from '@/components/context/SoundContext';
+-
+-type OutputFormat = 'original' | 'image/webp' | 'image/jpeg';
+-
+-async function compressSingleImage(
+-  file: File,
+-  quality: number,
+-  maxWidth: number,
+-  outputFormat: OutputFormat
+-): Promise<ForgedLootItem> {
+-  return new Promise((resolve, reject) => {
+-    const img = new Image();
+-    const objectUrl = URL.createObjectURL(file);
+-
+-    img.onload = () => {
+-      let targetWidth = img.width;
+-      let targetHeight = img.height;
+-
+-      if (maxWidth > 0 && targetWidth > maxWidth) {
+-        const ratio = maxWidth / targetWidth;
+-        targetWidth = maxWidth;
+-        targetHeight = Math.round(img.height * ratio);
+-      }
+-
+-      const canvas = document.createElement('canvas');
+-      canvas.width = targetWidth;
+-      canvas.height = targetHeight;
+-
+-      const ctx = canvas.getContext('2d');
+-      if (!ctx) {
+-        URL.revokeObjectURL(objectUrl);
+-        reject(new Error('Canvas context unavailable'));
+-        return;
+-      }
+-
+-      let targetMime = file.type;
+-      if (outputFormat !== 'original') {
+-        targetMime = outputFormat;
+-      } else if (!['image/jpeg', 'image/png', 'image/webp'].includes(targetMime)) {
+-        targetMime = 'image/jpeg';
+-      }
+-
+-      // เติมพื้นหลังสีขาวเมื่อบันทึกเป็น JPEG เพื่อป้องกันพื้นหลังโปร่งใสกลายเป็นสีดำ
+-      if (targetMime === 'image/jpeg') {
+-        ctx.fillStyle = '#ffffff';
+-        ctx.fillRect(0, 0, targetWidth, targetHeight);
+-      }
+-
+-      ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+-      URL.revokeObjectURL(objectUrl);
+-
+-      canvas.toBlob(
+-        (blob) => {
+-          if (!blob) {
+-            reject(new Error('Failed to compress image'));
+-            return;
+-          }
+-
+-          const extMap: Record<string, string> = {
+-            'image/jpeg': 'jpg',
+-            'image/png': 'png',
+-            'image/webp': 'webp',
+-          };
+-          const newExt = extMap[targetMime] || 'jpg';
+-          const baseName = file.name.replace(/\.[^/.]+$/, '');
+-          const outputName = `${baseName}_forged.${newExt}`;
+-          const previewUrl = URL.createObjectURL(blob);
+-
+-          resolve({
+-            id: `${file.name}-${Date.now()}-${Math.random()}`,
+-            originalName: file.name,
+-            outputName,
+-            originalSize: file.size,
+-            outputSize: blob.size,
+-            blob,
+-            previewUrl,
+-            width: targetWidth,
+-            height: targetHeight,
+-          });
+-        },
+-        targetMime,
+-        quality / 100
+-      );
+-    };
+-
+-    img.onerror = () => {
+-      URL.revokeObjectURL(objectUrl);
+-      reject(new Error(`Unable to load ${file.name}`));
+-    };
+-
+-    img.src = objectUrl;
+-  });
+-}
++export const metadata: Metadata = {
++  title: 'ย่อขนาดรูปภาพออนไลน์ (Compress Image) ฟรี 100% Client-Side',
++  description:
++    'ลดขนาดไฟล์รูปภาพ JPG, PNG, WebP ในเบราว์เซอร์โดยไม่ส่งไฟล์ขึ้นเซิร์ฟเวอร์ ปรับคุณภาพและดาวน์โหลดรวมเป็น ZIP ได้ทันที',
++};
+ 
+ export default function CompressImagePage() {
+-  const [files, setFiles] = useState<File[]>([]);
+-  const [quality, setQuality] = useState<number>(80);
+-  const [maxWidth, setMaxWidth] = useState<number>(0);
+-  const [outputFormat, setOutputFormat] = useState<OutputFormat>('original');
+-  const [isCrafting, setIsCrafting] = useState<boolean>(false);
+-  const [progress, setProgress] = useState<number>(0);
+-  const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
+-
+-  const { playClick, playHammer, playLevelUp } = useSound();
+-
+-  // คืนหน่วยความจำ Preview URLs เมื่อรายการเปลี่ยนหรือออกจากหน้า
+-  useEffect(() => {
+-    return () => {
+-      lootItems.forEach((item) => {
+-        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+-      });
+-    };
+-  }, [lootItems]);
+-
+-  const handleFilesSelected = (incoming: File[]) => {
+-    const validImages = incoming.filter((f) => f.type.startsWith('image/'));
+-    setFiles((prev) => [...prev, ...validImages]);
+-  };
+-
+-  const handleStartCrafting = async () => {
+-    if (files.length === 0 || isCrafting) return;
+-
+-    playHammer();
+-    setIsCrafting(true);
+-    setProgress(5);
+-    setLootItems([]);
+-
+-    const results: ForgedLootItem[] = [];
+-
+-    for (let i = 0; i < files.length; i++) {
+-      const file = files[i];
+-      try {
+-        const forged = await compressSingleImage(file, quality, maxWidth, outputFormat);
+-        results.push(forged);
+-        playHammer();
+-      } catch (err) {
+-        console.error(err);
+-      }
+-      const pct = Math.round(((i + 1) / files.length) * 100);
+-      setProgress(pct);
+-    }
+-
+-    setTimeout(() => {
+-      setLootItems(results);
+-      setIsCrafting(false);
+-      playLevelUp();
+-    }, 250);
+-  };
+-
+-  const handleDownloadAllZip = async () => {
+-    if (lootItems.length === 0) return;
+-    playClick();
+-    await downloadAsZip(
+-      lootItems.map((item) => ({
+-        filename: item.outputName,
+-        blob: item.blob,
+-      })),
+-      'pixelforgeth_compressed_images.zip'
+-    );
+-  };
+-
+-  return (
+-    <div className="space-y-6">
+-      {/* หัวข้อเครื่องมือประจำสายช่างภาพ */}
+-      <div className="rpg-panel p-5 sm:p-6">
+-        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+-          <span className="font-pixel text-[10px] px-2.5 py-1 bg-[#42a5f5] text-[#1d1f29]">
+-            IMAGE FORGE
+-          </span>
+-          <span className="font-pixel text-[10px] px-2.5 py-1 bg-[#99ff88] text-[#1d1f29]">
+-            100% CLIENT-SIDE
+-          </span>
+-        </div>
+-        <h1 className="text-xl sm:text-2xl font-bold text-white mt-2">
+-          🖼️ ย่อขนาดรูปภาพ (Compress Image)
+-        </h1>
+-        <p className="text-sm text-[#a7b1c1] mt-1">
+-          บีบอัดไฟล์ JPG, PNG และ WebP ทีละหลายไฟล์พร้อมกัน ปรับระดับคุณภาพและความกว้างสูงสุดได้ทันทีในเบราว์เซอร์
+-        </p>
+-      </div>
+-
+-      {/* กล่องเตาหลอมลากวางไฟล์ */}
+-      <PixelDropzone
+-        accept="image/jpeg,image/png,image/webp"
+-        acceptLabel="JPG, PNG, WebP"
+-        files={files}
+-        onFilesSelected={handleFilesSelected}
+-        onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
+-        onClearAll={() => {
+-          setFiles([]);
+-          setLootItems([]);
+-        }}
+-        accentColor="#42a5f5"
+-      />
+-
+-      {/* แผงปรับแต่งค่าการหลอม */}
+-      <div className="rpg-window p-5 sm:p-6 space-y-5">
+-        <div className="flex items-center justify-between border-b-2 border-[#36384a] pb-3">
+-          <h2 className="font-pixel text-xs text-[#ffd780]">⚒️ FORGE PARAMETERS</h2>
+-          <span className="text-xs text-[#a7b1c1]">ปรับแต่งค่าก่อนเริ่มตีเหล็ก</span>
+-        </div>
+-
+-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+-          {/* สไลเดอร์ปรับคุณภาพ 10% - 100% */}
+-          <div className="bg-[#1d1f29] p-4 border-2 border-[#36384a]">
+-            <div className="flex items-center justify-between mb-2">
+-              <label htmlFor="quality-slider" className="text-xs sm:text-sm font-bold text-white">
+-                ระดับคุณภาพ (Quality)
+-              </label>
+-              <span className="font-pixel text-xs text-[#ffd780]">{quality}%</span>
+-            </div>
+-            <input
+-              id="quality-slider"
+-              type="range"
+-              min={10}
+-              max={100}
+-              step={5}
+-              value={quality}
+-              onChange={(e) => setQuality(Number(e.target.value))}
+-              className="w-full pixel-slider"
+-            />
+-            <div className="flex justify-between text-[10px] text-[#a7b1c1] mt-1.5">
+-              <span>10% (เล็กสุด)</span>
+-              <span>80% (แนะนำ)</span>
+-              <span>100%</span>
+-            </div>
+-          </div>
+-
+-          {/* ตัวเลือกความกว้างสูงสุด */}
+-          <div className="bg-[#1d1f29] p-4 border-2 border-[#36384a]">
+-            <label htmlFor="max-width-select" className="block text-xs sm:text-sm font-bold text-white mb-2">
+-              ความกว้างสูงสุด (Max Width)
+-            </label>
+-            <select
+-              id="max-width-select"
+-              value={maxWidth}
+-              onChange={(e) => {
+-                playClick();
+-                setMaxWidth(Number(e.target.value));
+-              }}
+-              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none"
+-            >
+-              <option value={0}>ขนาดต้นฉบับ (Original Width)</option>
+-              <option value={1920}>Full HD (1920px)</option>
+-              <option value={1280}>HD Web (1280px)</option>
+-              <option value={800}>Medium (800px)</option>
+-              <option value={512}>Thumbnail (512px)</option>
+-            </select>
+-          </div>
+-
+-          {/* ตัวเลือกนามสกุลไฟล์ปลายทาง */}
+-          <div className="bg-[#1d1f29] p-4 border-2 border-[#36384a]">
+-            <label htmlFor="format-select" className="block text-xs sm:text-sm font-bold text-white mb-2">
+-              นามสกุลไฟล์ผลลัพธ์
+-            </label>
+-            <select
+-              id="format-select"
+-              value={outputFormat}
+-              onChange={(e) => {
+-                playClick();
+-                setOutputFormat(e.target.value as OutputFormat);
+-              }}
+-              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none"
+-            >
+-              <option value="original">คงนามสกุลเดิม (Keep Original)</option>
+-              <option value="image/webp">WebP (แนะนำสำหรับเว็บ เบาที่สุด)</option>
+-              <option value="image/jpeg">JPEG / JPG (มาตรฐานทั่วไป)</option>
+-            </select>
+-          </div>
+-        </div>
+-
+-        {/* ปุ่มกดเริ่มตีเหล็ก */}
+-        <div className="pt-2">
+-          <button
+-            type="button"
+-            disabled={files.length === 0 || isCrafting}
+-            onClick={handleStartCrafting}
+-            className="pixel-btn-gold w-full py-4 px-6 text-sm sm:text-base font-bold flex items-center justify-center gap-3"
+-          >
+-            <span>🔥 เริ่มตีเหล็ก</span>
+-            <span className="font-pixel text-xs">(START CRAFTING)</span>
+-          </button>
+-        </div>
+-      </div>
+-
+-      {/* หลอดพลังขณะประมวลผล */}
+-      {isCrafting && <PixelProgressBar progress={progress} />}
+-
+-      {/* กล่องสมบัติแสดงผลลัพธ์ (Loot Box Output) */}
+-      {lootItems.length > 0 && !isCrafting && (
+-        <section className="space-y-4">
+-          <div className="rpg-panel p-4 flex flex-wrap items-center justify-between gap-3 border-[#99ff88]">
+-            <div className="flex items-center gap-2.5">
+-              <span className="text-xl">🏆</span>
+-              <div>
+-                <h2 className="font-pixel text-xs text-[#99ff88]">
+-                  LEVEL UP! CRAFTING COMPLETE ({lootItems.length} ITEMS)
+-                </h2>
+-                <p className="text-xs text-[#a7b1c1]">
+-                  หลอมไอเทมเสร็จสมบูรณ์ เลือกเก็บทีละชิ้นหรือเก็บยกกล่อง ZIP ได้เลย
+-                </p>
+-              </div>
+-            </div>
+-
+-            <button
+-              type="button"
+-              onClick={handleDownloadAllZip}
+-              className="pixel-btn-gold px-4 py-2.5 text-xs sm:text-sm font-bold"
+-            >
+-              📦 เก็บยกกล่อง (ZIP)
+-            </button>
+-          </div>
+-
+-          <div className="space-y-3">
+-            {lootItems.map((item) => (
+-              <LootCard key={item.id} item={item} />
+-            ))}
+-          </div>
+-        </section>
+-      )}
+-    </div>
+-  );
+-}
+\ No newline at end of file
++  return <CompressWorkspace />;
++}
+diff --git a/app/image/convert/page.tsx b/app/image/convert/page.tsx
+index f71b95f..6347fc3 100644
+--- a/app/image/convert/page.tsx
++++ b/app/image/convert/page.tsx
+@@ -1,20 +1,11 @@
+ import type { Metadata } from 'next';
+-import { ReadyToForgePlaceholder } from '@/components/ui/ReadyToForgePlaceholder';
++import { ImageConvertWorkspace } from '@/components/tools/ImageConvertWorkspace';
+ 
+ export const metadata: Metadata = {
+-  title: 'แปลงนามสกุลรูปภาพ (Convert Image) JPG, PNG, WebP ออนไลน์',
+-  description: 'แปลงไฟล์รูปภาพข้ามไปมาระหว่าง JPG, PNG และ WebP บนเบราว์เซอร์ 100% ปลอดภัย รวดเร็ว',
++  title: 'แปลงนามสกุลรูปภาพ JPG PNG WebP ออนไลน์ 100% Client-Side',
++  description: 'แปลงไฟล์รูปภาพระหว่าง JPG, PNG และ WebP ทีละหลายไฟล์ในเบราว์เซอร์ ไม่ส่งไฟล์ขึ้นเซิร์ฟเวอร์',
+ };
+ 
+ export default function ConvertImagePage() {
+-  return (
+-    <ReadyToForgePlaceholder
+-      titleTh="แปลงนามสกุลรูปภาพ"
+-      titleEn="CONVERT IMAGE"
+-      description="หลอมเปลี่ยนนามสกุลไฟล์ภาพข้ามไปมาระหว่าง JPG, PNG และ WebP ได้ทันทีในเบราว์เซอร์"
+-      category="image"
+-      accept="image/jpeg,image/png,image/webp"
+-      acceptLabel="JPG, PNG, WebP"
+-    />
+-  );
+-}
+\ No newline at end of file
++  return <ImageConvertWorkspace />;
++}
+diff --git a/app/image/resize/page.tsx b/app/image/resize/page.tsx
+index f5669a8..dce23b1 100644
+--- a/app/image/resize/page.tsx
++++ b/app/image/resize/page.tsx
+@@ -1,20 +1,11 @@
+ import type { Metadata } from 'next';
+-import { ReadyToForgePlaceholder } from '@/components/ui/ReadyToForgePlaceholder';
++import { ImageResizeWorkspace } from '@/components/tools/ImageResizeWorkspace';
+ 
+ export const metadata: Metadata = {
+-  title: 'ปรับขนาดรูปภาพ (Resize Image) และลบข้อมูล EXIF ออนไลน์',
+-  description: 'ย่อขยายความกว้างและความสูงของรูปภาพ พร้อมลบข้อมูลพิกัด GPS และข้อมูลกล้องออก 100%',
++  title: 'ปรับขนาดรูปภาพและล้างข้อมูล EXIF ออนไลน์ 100% Client-Side',
++  description: 'ย่อหรือขยายรูปภาพตามต้องการ พร้อมล้างพิกัด GPS และข้อมูลกล้องออกจากไฟล์ในเบราว์เซอร์ของคุณ',
+ };
+ 
+ export default function ResizeImagePage() {
+-  return (
+-    <ReadyToForgePlaceholder
+-      titleTh="ปรับขนาดรูปภาพ & ล้าง EXIF"
+-      titleEn="RESIZE & STRIP EXIF"
+-      description="กำหนดขนาดความกว้าง-ความสูงตามต้องการ พร้อมล้างข้อมูลสถานที่ GPS ออกจากไฟล์ภาพ"
+-      category="image"
+-      accept="image/jpeg,image/png,image/webp"
+-      acceptLabel="JPG, PNG, WebP"
+-    />
+-  );
+-}
+\ No newline at end of file
++  return <ImageResizeWorkspace />;
++}
+diff --git a/app/pdf/img-to-pdf/page.tsx b/app/pdf/img-to-pdf/page.tsx
+index e4612ef..96581e0 100644
+--- a/app/pdf/img-to-pdf/page.tsx
++++ b/app/pdf/img-to-pdf/page.tsx
+@@ -4,7 +4,9 @@ import React, { useState } from 'react';
+ import { PDFDocument } from 'pdf-lib';
+ import { PixelDropzone } from '@/components/ui/PixelDropzone';
+ import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
+-import { LootCard, ForgedLootItem } from '@/components/ui/LootCard';
++import { ForgedLootItem } from '@/components/ui/LootCard';
++import { ForgeResults } from '@/components/ui/ForgeResults';
++import { ToolNotice } from '@/components/ui/ToolNotice';
+ import { useSound } from '@/components/context/SoundContext';
+ 
+ async function normalizeImageForPdf(file: File): Promise<{ bytes: Uint8Array; type: 'jpg' | 'png' }> {
+@@ -60,22 +62,26 @@ export default function ImagesToPdfPage() {
+   const [isCrafting, setIsCrafting] = useState<boolean>(false);
+   const [progress, setProgress] = useState<number>(0);
+   const [lootItem, setLootItem] = useState<ForgedLootItem | null>(null);
++  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+ 
+   const { playHammer, playLevelUp } = useSound();
+ 
+   const handleFilesSelected = (incoming: File[]) => {
+     const validImages = incoming.filter((f) => f.type.startsWith('image/'));
++    setErrorMsg(null);
+     setFiles((prev) => [...prev, ...validImages]);
+   };
+ 
+   const handleConvertToPdf = async () => {
+     if (files.length === 0 || isCrafting) return;
+ 
++    setErrorMsg(null);
+     playHammer();
+     setIsCrafting(true);
+     setProgress(5);
+     setLootItem(null);
+ 
++    try {
+     const pdfDoc = await PDFDocument.create();
+     let totalInputBytes = 0;
+ 
+@@ -118,6 +124,11 @@ export default function ImagesToPdfPage() {
+       setIsCrafting(false);
+       playLevelUp();
+     }, 200);
++    } catch (err) {
++      console.error(err);
++      setErrorMsg(err instanceof Error ? err.message : 'สร้างไฟล์ PDF ไม่สำเร็จ');
++      setIsCrafting(false);
++    }
+   };
+ 
+   return (
+@@ -148,10 +159,13 @@ export default function ImagesToPdfPage() {
+         onClearAll={() => {
+           setFiles([]);
+           setLootItem(null);
++          setErrorMsg(null);
+         }}
+         accentColor="#7ee4e3"
+       />
+ 
++      {errorMsg && <ToolNotice>{errorMsg}</ToolNotice>}
++
+       <div className="rpg-window p-5 sm:p-6 space-y-4">
+         <div className="bg-[#1d1f29] p-4 border-2 border-[#36384a]">
+           <label htmlFor="img2pdf-name" className="block text-xs sm:text-sm font-bold text-white mb-2">
+@@ -180,7 +194,7 @@ export default function ImagesToPdfPage() {
+ 
+       {isCrafting && <PixelProgressBar progress={progress} />}
+ 
+-      {lootItem && !isCrafting && <LootCard item={lootItem} />}
++      {lootItem && !isCrafting && <ForgeResults items={[lootItem]} />}
+     </div>
+   );
+ }
+\ No newline at end of file
+diff --git a/app/pdf/merge/page.tsx b/app/pdf/merge/page.tsx
+index ffe08dd..445a1e9 100644
+--- a/app/pdf/merge/page.tsx
++++ b/app/pdf/merge/page.tsx
+@@ -4,7 +4,8 @@ import React, { useState } from 'react';
+ import { PDFDocument } from 'pdf-lib';
+ import { PixelDropzone } from '@/components/ui/PixelDropzone';
+ import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
+-import { LootCard, ForgedLootItem } from '@/components/ui/LootCard';
++import { ForgedLootItem } from '@/components/ui/LootCard';
++import { ForgeResults } from '@/components/ui/ForgeResults';
+ import { useSound } from '@/components/context/SoundContext';
+ 
+ export default function MergePdfPage() {
+@@ -144,7 +145,7 @@ export default function MergePdfPage() {
+ 
+       {isCrafting && <PixelProgressBar progress={progress} />}
+ 
+-      {lootItem && !isCrafting && <LootCard item={lootItem} />}
++      {lootItem && !isCrafting && <ForgeResults items={[lootItem]} neutral unitLabel="ไฟล์" />}
+     </div>
+   );
+ }
+\ No newline at end of file
+diff --git a/app/pdf/split/page.tsx b/app/pdf/split/page.tsx
+index fa90104..f2cb855 100644
+--- a/app/pdf/split/page.tsx
++++ b/app/pdf/split/page.tsx
+@@ -1,20 +1,11 @@
+ import type { Metadata } from 'next';
+-import { ReadyToForgePlaceholder } from '@/components/ui/ReadyToForgePlaceholder';
++import { PdfSplitWorkspace } from '@/components/tools/PdfSplitWorkspace';
+ 
+ export const metadata: Metadata = {
+-  title: 'แยกหน้า PDF (Split PDF) ดึงเฉพาะหน้าที่ต้องการออนไลน์',
+-  description: 'เลือกแยกเฉพาะหน้าเอกสาร PDF ที่ต้องการออกมาเป็นไฟล์ใหม่บนเบราว์เซอร์ 100%',
++  title: 'แยกหน้า PDF ออนไลน์ ดึงเฉพาะหน้าที่ต้องการ 100% Client-Side',
++  description: 'แยกทุกหน้า ดึงเฉพาะหน้า หรือแบ่งเอกสาร PDF เป็นเล่มย่อยในเบราว์เซอร์ ไม่ส่งไฟล์ขึ้นเซิร์ฟเวอร์',
+ };
+ 
+ export default function SplitPdfPage() {
+-  return (
+-    <ReadyToForgePlaceholder
+-      titleTh="แยกหน้า PDF"
+-      titleEn="SPLIT PDF"
+-      description="เลือกดึงเฉพาะหน้าเอกสารที่ต้องการออกจากไฟล์ PDF ต้นฉบับออกมาเป็นไฟล์ใหม่"
+-      category="pdf"
+-      accept="application/pdf"
+-      acceptLabel="PDF"
+-    />
+-  );
+-}
+\ No newline at end of file
++  return <PdfSplitWorkspace />;
++}
+diff --git a/app/video/convert/page.tsx b/app/video/convert/page.tsx
+index 0bf613c..e5b5e19 100644
+--- a/app/video/convert/page.tsx
++++ b/app/video/convert/page.tsx
+@@ -1,5 +1,5 @@
+ import type { Metadata } from 'next';
+-import { ReadyToForgePlaceholder } from '@/components/ui/ReadyToForgePlaceholder';
++import { VideoConvertWorkspace } from '@/components/tools/VideoConvertWorkspace';
+ 
+ export const metadata: Metadata = {
+   title: 'แปลงวิดีโอเป็น MP3 และ GIF ออนไลน์ 100% Client-Side',
+@@ -7,14 +7,5 @@ export const metadata: Metadata = {
+ };
+ 
+ export default function ConvertVideoPage() {
+-  return (
+-    <ReadyToForgePlaceholder
+-      titleTh="วิดีโอเป็น MP3 / GIF"
+-      titleEn="VIDEO TO MP3 / GIF"
+-      description="สกัดเฉพาะไฟล์เสียง MP3 หรือหลอมคลิปวิดีโอสั้นให้เป็นภาพเคลื่อนไหว GIF"
+-      category="video"
+-      accept="video/mp4,video/webm"
+-      acceptLabel="MP4, WebM"
+-    />
+-  );
+-}
+\ No newline at end of file
++  return <VideoConvertWorkspace />;
++}
+diff --git a/app/video/trim/page.tsx b/app/video/trim/page.tsx
+index 2a898a5..fc473b1 100644
+--- a/app/video/trim/page.tsx
++++ b/app/video/trim/page.tsx
+@@ -1,24 +1,33 @@
+ 'use client';
+ 
+-import React, { useState, useRef, useEffect } from 'react';
+-import { FFmpeg } from '@ffmpeg/ffmpeg';
++import React, { useState, useEffect } from 'react';
+ import { fetchFile } from '@ffmpeg/util';
+ import { PixelDropzone } from '@/components/ui/PixelDropzone';
+ import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
+-import { LootCard, ForgedLootItem } from '@/components/ui/LootCard';
++import { ForgedLootItem } from '@/components/ui/LootCard';
++import { ForgeResults } from '@/components/ui/ForgeResults';
+ import { useSound } from '@/components/context/SoundContext';
++import { getFfmpeg, resetFfmpeg, setFfmpegProgressHandler } from '@/lib/ffmpegLoader';
++
++// Containers that can be cut without re-encoding, and their MIME types
++const SAFE_COPY_EXT: Record<string, string> = {
++  mp4: 'video/mp4',
++  mov: 'video/quicktime',
++  webm: 'video/webm',
++  mkv: 'video/x-matroska',
++};
+ 
+ export default function TrimVideoPage() {
+   const [files, setFiles] = useState<File[]>([]);
+   const [startSec, setStartSec] = useState<number>(0);
+   const [endSec, setEndSec] = useState<number>(10);
++  const [fastMode, setFastMode] = useState<boolean>(false);
+   const [isCrafting, setIsCrafting] = useState<boolean>(false);
+   const [progress, setProgress] = useState<number>(0);
+   const [statusText, setStatusText] = useState<string>('');
+   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+   const [lootItem, setLootItem] = useState<ForgedLootItem | null>(null);
+ 
+-  const ffmpegRef = useRef<FFmpeg | null>(null);
+   const { playHammer, playLevelUp } = useSound();
+ 
+   useEffect(() => {
+@@ -52,50 +61,37 @@ export default function TrimVideoPage() {
+     setLootItem(null);
+ 
+     try {
+-      if (!ffmpegRef.current) {
+-        ffmpegRef.current = new FFmpeg();
+-      }
+-      const ffmpeg = ffmpegRef.current;
+-
+-      ffmpeg.on('progress', ({ progress: p }) => {
+-        setProgress(Math.max(5, Math.min(100, Math.round(p * 100))));
+-      });
+-
+-      if (!ffmpeg.loaded) {
+-        setStatusText('กำลังปลุกเอนจิน FFmpeg ในเบราว์เซอร์...');
+-        await ffmpeg.load();
+-      }
++      const ffmpeg = await getFfmpeg(setStatusText);
++      setFfmpegProgressHandler((ratio) => setProgress(Math.max(5, Math.round(ratio * 100))));
+ 
+       setStatusText('กำลังตัดช่วงเวลาวิดีโอ...');
+       const extMatch = file.name.match(/\.[^/.]+$/);
+       const inputExt = extMatch ? extMatch[0] : '.mp4';
+       const inputName = `trim_in${inputExt}`;
+-      const outputName = 'trim_out.mp4';
++
++      // Fast mode keeps the original video data, so it also keeps the original container.
++      const sourceExt = inputExt.replace('.', '').toLowerCase();
++      const outExt = fastMode && SAFE_COPY_EXT[sourceExt] ? sourceExt : 'mp4';
++      const outMime = SAFE_COPY_EXT[outExt] ?? 'video/mp4';
++      const outputName = `trim_out.${outExt}`;
+ 
+       await ffmpeg.writeFile(inputName, await fetchFile(file));
+ 
+-      await ffmpeg.exec([
+-        '-ss',
+-        String(startSec),
+-        '-to',
+-        String(endSec),
+-        '-i',
+-        inputName,
+-        '-c:v',
+-        'libx264',
+-        '-preset',
+-        'fast',
+-        '-c:a',
+-        'aac',
+-        '-movflags',
+-        '+faststart',
+-        outputName,
+-      ]);
++      const timeArgs = ['-ss', String(startSec), '-to', String(endSec), '-i', inputName];
++      const codecArgs = fastMode
++        ? ['-c', 'copy', '-avoid_negative_ts', 'make_zero']
++        : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-c:a', 'aac', '-movflags', '+faststart'];
+ 
++      const exitCode = await ffmpeg.exec([...timeArgs, ...codecArgs, outputName]);
++
++      setFfmpegProgressHandler(null);
+       playHammer();
+       const data = await ffmpeg.readFile(outputName);
+       const uint8 = data instanceof Uint8Array ? data : new TextEncoder().encode(data);
+-      const blob = new Blob([new Uint8Array(uint8)], { type: 'video/mp4' });
++      if (exitCode !== 0 || uint8.length < 1024) {
++        throw new Error('empty-output');
++      }
++      const blob = new Blob([new Uint8Array(uint8)], { type: outMime });
+       const previewUrl = URL.createObjectURL(blob);
+       const baseName = file.name.replace(/\.[^/.]+$/, '');
+ 
+@@ -107,7 +103,10 @@ export default function TrimVideoPage() {
+         setLootItem({
+           id: `trim-${Date.now()}`,
+           originalName: file.name,
+-          outputName: `${baseName}_${startSec}s-${endSec}s.mp4`,
++          outputName: `${baseName}_${startSec}s-${endSec}s.${outExt}`,
++          note: fastMode
++            ? 'ตัดแบบเร็ว (ไม่เข้ารหัสใหม่) จุดเริ่มอาจเลื่อนไปที่คีย์เฟรมใกล้เคียง'
++            : 'ตัดแบบแม่นยำ (เข้ารหัสใหม่เป็น MP4)',
+           originalSize: file.size,
+           outputSize: blob.size,
+           blob,
+@@ -118,8 +117,10 @@ export default function TrimVideoPage() {
+       }, 200);
+     } catch (err) {
+       console.error(err);
++      setFfmpegProgressHandler(null);
++      resetFfmpeg();
+       setErrorMsg(
+-        'ตัดวิดีโอไม่สำเร็จ กรุณาตรวจสอบว่าเปิด COOP/COEP headers ใน next.config.mjs และใช้เบราว์เซอร์ที่รองรับ SharedArrayBuffer'
++        'ตัดวิดีโอไม่สำเร็จ ตรวจสอบว่าช่วงเวลาที่เลือกอยู่ในความยาววิดีโอ หรือลองรีเฟรชหน้าแล้วลองใหม่'
+       );
+       setIsCrafting(false);
+     }
+@@ -192,12 +193,29 @@ export default function TrimVideoPage() {
+               min={0.5}
+               step={0.5}
+               value={endSec}
+-              onChange={(e) => setEndSec(Math.max(0.5, Number(e.target.value)))}
++              onChange={(e) => setEndSec(Math.max(0, Number(e.target.value)))}
+               className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none"
+             />
+           </div>
+         </div>
+ 
++        <div className="bg-[#1d1f29] p-4 border-2 border-[#36384a] space-y-2">
++          <label className="flex items-start gap-3 text-xs sm:text-sm text-white cursor-pointer">
++            <input
++              type="checkbox"
++              checked={fastMode}
++              onChange={(e) => setFastMode(e.target.checked)}
++              className="w-4 h-4 mt-0.5 accent-[#ffd780]"
++            />
++            <span>
++              <strong>ตัดแบบเร็ว (ไม่เข้ารหัสใหม่)</strong>
++              <span className="block text-[11px] text-[#a7b1c1] mt-1">
++                เร็วกว่ามากและภาพไม่เสียคุณภาพ เหมาะกับไฟล์ใหญ่ แต่จุดเริ่มต้นอาจเลื่อนไปที่คีย์เฟรมใกล้เคียง ปิดไว้เพื่อตัดแม่นยำระดับเฟรม
++              </span>
++            </span>
++          </label>
++        </div>
++
+         <button
+           type="button"
+           disabled={files.length === 0 || isCrafting}
+@@ -211,7 +229,7 @@ export default function TrimVideoPage() {
+ 
+       {isCrafting && <PixelProgressBar progress={progress} statusText={statusText} />}
+ 
+-      {lootItem && !isCrafting && <LootCard item={lootItem} />}
++      {lootItem && !isCrafting && <ForgeResults items={[lootItem]} />}
+     </div>
+   );
+ }
+\ No newline at end of file
+diff --git a/components/tools/CompressWorkspace.tsx b/components/tools/CompressWorkspace.tsx
+index f5f3765..97c8a46 100644
+--- a/components/tools/CompressWorkspace.tsx
++++ b/components/tools/CompressWorkspace.tsx
+@@ -3,8 +3,9 @@
+ import React, { useState, useEffect } from 'react';
+ import { PixelDropzone } from '@/components/ui/PixelDropzone';
+ import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
+-import { LootCard, ForgedLootItem } from '@/components/ui/LootCard';
+-import { downloadAsZip } from '@/lib/zipHelper';
++import { ForgedLootItem } from '@/components/ui/LootCard';
++import { ForgeResults } from '@/components/ui/ForgeResults';
++import { ToolNotice } from '@/components/ui/ToolNotice';
+ import { useSound } from '@/components/context/SoundContext';
+ 
+ type OutputFormat = 'original' | 'image/webp' | 'image/jpeg';
+@@ -107,6 +108,7 @@ export function CompressWorkspace() {
+   const [isCrafting, setIsCrafting] = useState<boolean>(false);
+   const [progress, setProgress] = useState<number>(0);
+   const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
++  const [failedNames, setFailedNames] = useState<string[]>([]);
+ 
+   const { playClick, playHammer, playLevelUp } = useSound();
+ 
+@@ -131,41 +133,49 @@ export function CompressWorkspace() {
+     setIsCrafting(true);
+     setProgress(5);
+     setLootItems([]);
++    setFailedNames([]);
+ 
+     const results: ForgedLootItem[] = [];
++    const failed: string[] = [];
+ 
+     for (let i = 0; i < files.length; i++) {
+       const file = files[i];
+       try {
+         const forged = await compressSingleImage(file, quality, maxWidth, outputFormat);
+-        results.push(forged);
++        const keepsFormat =
++          outputFormat === 'original' && ['image/jpeg', 'image/png', 'image/webp'].includes(file.type);
++
++        if (keepsFormat && maxWidth === 0 && forged.outputSize >= file.size) {
++          // Already well compressed: hand back the original so we never make it bigger.
++          if (forged.previewUrl) URL.revokeObjectURL(forged.previewUrl);
++          results.push({
++            ...forged,
++            outputName: file.name,
++            outputSize: file.size,
++            blob: file,
++            previewUrl: URL.createObjectURL(file),
++            note: 'ไฟล์นี้บีบอัดมาดีอยู่แล้ว จึงคงไฟล์เดิมไว้ให้',
++          });
++        } else {
++          results.push(forged);
++        }
+         playHammer();
+       } catch (err) {
+         console.error(err);
++        failed.push(file.name);
+       }
+       const pct = Math.round(((i + 1) / files.length) * 100);
+       setProgress(pct);
+     }
+ 
+     setTimeout(() => {
++      setFailedNames(failed);
+       setLootItems(results);
+       setIsCrafting(false);
+-      playLevelUp();
++      if (results.length > 0) playLevelUp();
+     }, 250);
+   };
+ 
+-  const handleDownloadAllZip = async () => {
+-    if (lootItems.length === 0) return;
+-    playClick();
+-    await downloadAsZip(
+-      lootItems.map((item) => ({
+-        filename: item.outputName,
+-        blob: item.blob,
+-      })),
+-      'pixelforgeth_compressed_images.zip'
+-    );
+-  };
+-
+   return (
+     <div className="space-y-6">
+       {/* Header ของหน้าเครื่องมือ */}
+@@ -200,6 +210,10 @@ export function CompressWorkspace() {
+         accentColor="#42a5f5"
+       />
+ 
++      {failedNames.length > 0 && (
++        <ToolNotice>เปิดหรือย่อไฟล์เหล่านี้ไม่สำเร็จ: {failedNames.join(', ')}</ToolNotice>
++      )}
++
+       {/* แผงปรับแต่งค่าการหลอม (Control Panel) */}
+       <div className="rpg-window p-5 sm:p-6 space-y-5">
+         <div className="flex items-center justify-between border-b-2 border-[#36384a] pb-3">
+@@ -293,38 +307,7 @@ export function CompressWorkspace() {
+       {/* หลอดพลังขณะประมวลผล */}
+       {isCrafting && <PixelProgressBar progress={progress} />}
+ 
+-      {/* กล่องสมบัติแสดงผลลัพธ์ (Loot Box Output) */}
+-      {lootItems.length > 0 && !isCrafting && (
+-        <section className="space-y-4">
+-          <div className="rpg-panel p-4 flex flex-wrap items-center justify-between gap-3 border-[#99ff88]">
+-            <div className="flex items-center gap-2.5">
+-              <span className="text-xl">🏆</span>
+-              <div>
+-                <h2 className="font-pixel text-xs text-[#99ff88]">
+-                  LEVEL UP! CRAFTING COMPLETE ({lootItems.length} ITEMS)
+-                </h2>
+-                <p className="text-xs text-[#a7b1c1]">
+-                  หลอมไอเทมเสร็จสมบูรณ์ เลือกเก็บทีละชิ้นหรือเก็บยกกล่อง ZIP ได้เลย
+-                </p>
+-              </div>
+-            </div>
+-
+-            <button
+-              type="button"
+-              onClick={handleDownloadAllZip}
+-              className="pixel-btn-gold px-4 py-2.5 text-xs sm:text-sm font-bold"
+-            >
+-              📦 เก็บยกกล่อง (ZIP)
+-            </button>
+-          </div>
+-
+-          <div className="space-y-3">
+-            {lootItems.map((item) => (
+-              <LootCard key={item.id} item={item} />
+-            ))}
+-          </div>
+-        </section>
+-      )}
++      {!isCrafting && <ForgeResults items={lootItems} zipName="pixelforgeth_compressed_images.zip" />}
+     </div>
+   );
+ }
+\ No newline at end of file
+diff --git a/components/tools/ImageConvertWorkspace.tsx b/components/tools/ImageConvertWorkspace.tsx
+new file mode 100644
+index 0000000..9b12010
+--- /dev/null
++++ b/components/tools/ImageConvertWorkspace.tsx
+@@ -0,0 +1,196 @@
++'use client';
++
++import React, { useEffect, useState } from 'react';
++import { PixelDropzone } from '@/components/ui/PixelDropzone';
++import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
++import { ForgedLootItem } from '@/components/ui/LootCard';
++import { ForgeResults } from '@/components/ui/ForgeResults';
++import { ToolHeader } from '@/components/ui/ToolHeader';
++import { ToolNotice } from '@/components/ui/ToolNotice';
++import { useSound } from '@/components/context/SoundContext';
++import {
++  MIME_EXT,
++  MIME_LABEL,
++  OutputMime,
++  baseName,
++  fileExt,
++  forgeImage,
++} from '@/lib/imageForge';
++
++const FORMATS: OutputMime[] = ['image/jpeg', 'image/png', 'image/webp'];
++
++export function ImageConvertWorkspace() {
++  const [files, setFiles] = useState<File[]>([]);
++  const [target, setTarget] = useState<OutputMime>('image/webp');
++  const [quality, setQuality] = useState<number>(90);
++  const [isCrafting, setIsCrafting] = useState(false);
++  const [progress, setProgress] = useState(0);
++  const [errors, setErrors] = useState<string[]>([]);
++  const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
++
++  const { playClick, playHammer, playLevelUp } = useSound();
++
++  // Free the preview images when new results replace the old ones.
++  useEffect(() => {
++    return () => {
++      lootItems.forEach((item) => item.previewUrl && URL.revokeObjectURL(item.previewUrl));
++    };
++  }, [lootItems]);
++
++  const handleFilesSelected = (incoming: File[]) => {
++    const images = incoming.filter((f) => f.type.startsWith('image/'));
++    const skipped = incoming.length - images.length;
++    setErrors(skipped > 0 ? [`ข้าม ${skipped} ไฟล์ที่ไม่ใช่รูปภาพ`] : []);
++    setFiles((prev) => [...prev, ...images]);
++  };
++
++  const handleStart = async () => {
++    if (files.length === 0 || isCrafting) return;
++
++    playHammer();
++    setIsCrafting(true);
++    setProgress(5);
++    setLootItems([]);
++    setErrors([]);
++
++    const results: ForgedLootItem[] = [];
++    const failed: string[] = [];
++
++    for (let i = 0; i < files.length; i++) {
++      const file = files[i];
++      try {
++        const forged = await forgeImage(file, { mime: target, quality: quality / 100 });
++        const ext = MIME_EXT[target];
++        const sameExt = fileExt(file.name) === ext || (ext === 'jpg' && fileExt(file.name) === 'jpeg');
++
++        results.push({
++          id: `${file.name}-${Date.now()}-${i}`,
++          originalName: file.name,
++          outputName: `${baseName(file.name)}${sameExt ? '_forged' : ''}.${ext}`,
++          originalSize: file.size,
++          outputSize: forged.blob.size,
++          blob: forged.blob,
++          previewUrl: URL.createObjectURL(forged.blob),
++          width: forged.width,
++          height: forged.height,
++          note: `${file.type.replace('image/', '').toUpperCase()} → ${MIME_LABEL[target]}`,
++        });
++        playHammer();
++      } catch (err) {
++        failed.push(err instanceof Error ? err.message : `แปลง "${file.name}" ไม่สำเร็จ`);
++      }
++      setProgress(Math.round(((i + 1) / files.length) * 100));
++    }
++
++    setErrors(failed);
++    setLootItems(results);
++    setIsCrafting(false);
++    if (results.length > 0) playLevelUp();
++  };
++
++  const lossy = target !== 'image/png';
++
++  return (
++    <div className="space-y-6">
++      <ToolHeader
++        category="image"
++        titleTh="แปลงนามสกุลรูป"
++        titleEn="CONVERT IMAGE"
++        description="หลอมเปลี่ยนนามสกุลไฟล์ภาพข้ามไปมาระหว่าง JPG, PNG และ WebP ทีละหลายไฟล์พร้อมกัน"
++      />
++
++      <PixelDropzone
++        accept="image/*"
++        acceptLabel="JPG, PNG, WebP, GIF, BMP"
++        files={files}
++        onFilesSelected={handleFilesSelected}
++        onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
++        onClearAll={() => {
++          setFiles([]);
++          setLootItems([]);
++          setErrors([]);
++        }}
++        accentColor="#42a5f5"
++      />
++
++      {errors.map((msg, i) => (
++        <ToolNotice key={i}>{msg}</ToolNotice>
++      ))}
++
++      <div className="rpg-window p-5 sm:p-6 space-y-5">
++        <div className="flex items-center justify-between border-b-2 border-[#36384a] pb-3">
++          <h2 className="font-pixel text-xs text-[#ffd780]">⚒️ FORGE PARAMETERS</h2>
++          <span className="text-xs text-[#a7b1c1]">เลือกฟอร์แมตที่ต้องการ</span>
++        </div>
++
++        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
++          <div className="bg-[#1d1f29] p-4 border-2 border-[#36384a]">
++            <p className="text-xs sm:text-sm font-bold text-white mb-3" id="target-format-label">
++              แปลงเป็น (Output Format)
++            </p>
++            <div className="flex flex-wrap gap-2" role="group" aria-labelledby="target-format-label">
++              {FORMATS.map((mime) => (
++                <button
++                  key={mime}
++                  type="button"
++                  aria-pressed={target === mime}
++                  onClick={() => {
++                    playClick();
++                    setTarget(mime);
++                  }}
++                  className={`${target === mime ? 'pixel-btn-gold' : 'pixel-btn-secondary'} px-4 py-2 text-xs sm:text-sm font-bold`}
++                >
++                  {MIME_LABEL[mime]}
++                </button>
++              ))}
++            </div>
++            {target === 'image/jpeg' && (
++              <p className="text-[11px] text-[#a7b1c1] mt-3">
++                JPG ไม่มีความโปร่งใส พื้นหลังโปร่งใสจะถูกเติมเป็นสีขาว
++              </p>
++            )}
++          </div>
++
++          <div className="bg-[#1d1f29] p-4 border-2 border-[#36384a]">
++            <div className="flex items-center justify-between mb-2">
++              <label htmlFor="convert-quality" className="text-xs sm:text-sm font-bold text-white">
++                ระดับคุณภาพ (Quality)
++              </label>
++              <span className="font-pixel text-xs text-[#ffd780]">{lossy ? `${quality}%` : 'LOSSLESS'}</span>
++            </div>
++            <input
++              id="convert-quality"
++              type="range"
++              min={10}
++              max={100}
++              step={5}
++              value={quality}
++              disabled={!lossy}
++              onChange={(e) => setQuality(Number(e.target.value))}
++              className="w-full pixel-slider"
++            />
++            <p className="text-[11px] text-[#a7b1c1] mt-2">
++              {lossy ? '90% คือค่าที่สมดุลระหว่างความคมชัดและขนาดไฟล์' : 'PNG เก็บภาพครบทุกพิกเซล จึงไม่มีตัวเลือกคุณภาพ'}
++            </p>
++          </div>
++        </div>
++
++        <button
++          type="button"
++          disabled={files.length === 0 || isCrafting}
++          onClick={handleStart}
++          className="pixel-btn-gold w-full py-4 px-6 text-sm sm:text-base font-bold flex items-center justify-center gap-3"
++        >
++          <span>🔥 เริ่มหลอมเปลี่ยนฟอร์แมต</span>
++          <span className="font-pixel text-xs">(CONVERT)</span>
++        </button>
++      </div>
++
++      {isCrafting && <PixelProgressBar progress={progress} />}
++
++      {!isCrafting && (
++        <ForgeResults items={lootItems} zipName="pixelforgeth_converted_images.zip" />
++      )}
++    </div>
++  );
++}
+diff --git a/components/tools/ImageResizeWorkspace.tsx b/components/tools/ImageResizeWorkspace.tsx
+new file mode 100644
+index 0000000..cafb65b
+--- /dev/null
++++ b/components/tools/ImageResizeWorkspace.tsx
+@@ -0,0 +1,376 @@
++'use client';
++
++import React, { useEffect, useState } from 'react';
++import { PixelDropzone } from '@/components/ui/PixelDropzone';
++import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
++import { ForgedLootItem } from '@/components/ui/LootCard';
++import { ForgeResults } from '@/components/ui/ForgeResults';
++import { ToolHeader } from '@/components/ui/ToolHeader';
++import { ToolNotice } from '@/components/ui/ToolNotice';
++import { useSound } from '@/components/context/SoundContext';
++import { hasExifGps } from '@/lib/exifGps';
++import {
++  MIME_EXT,
++  MIME_LABEL,
++  OutputMime,
++  baseName,
++  forgeImage,
++  sameFormatMime,
++} from '@/lib/imageForge';
++
++type ResizeMode = 'fit' | 'percent' | 'exact';
++type FormatChoice = 'keep' | OutputMime;
++
++const MODES: { key: ResizeMode; label: string; hint: string }[] = [
++  { key: 'fit', label: 'จำกัดขนาดสูงสุด', hint: 'ย่อให้ไม่เกินกรอบ รักษาสัดส่วน ไม่ขยายเกินต้นฉบับ' },
++  { key: 'percent', label: 'ตามเปอร์เซ็นต์', hint: 'ย่อหรือขยายตามสัดส่วนของขนาดเดิม' },
++  { key: 'exact', label: 'กำหนดขนาดเป๊ะ', hint: 'ได้ขนาดตามที่ระบุทุกไฟล์ (สัดส่วนอาจบิดเบี้ยว)' },
++];
++
++const PRESETS = [3840, 1920, 1280, 800, 400];
++
++export function ImageResizeWorkspace() {
++  const [files, setFiles] = useState<File[]>([]);
++  const [mode, setMode] = useState<ResizeMode>('fit');
++  const [maxWidth, setMaxWidth] = useState<number>(1920);
++  const [maxHeight, setMaxHeight] = useState<number>(0);
++  const [percent, setPercent] = useState<number>(50);
++  const [exactWidth, setExactWidth] = useState<number>(800);
++  const [exactHeight, setExactHeight] = useState<number>(600);
++  const [format, setFormat] = useState<FormatChoice>('keep');
++  const [quality, setQuality] = useState<number>(85);
++  const [isCrafting, setIsCrafting] = useState(false);
++  const [progress, setProgress] = useState(0);
++  const [errors, setErrors] = useState<string[]>([]);
++  const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
++  const [gpsCleaned, setGpsCleaned] = useState(0);
++
++  const { playClick, playHammer, playLevelUp } = useSound();
++
++  useEffect(() => {
++    return () => {
++      lootItems.forEach((item) => item.previewUrl && URL.revokeObjectURL(item.previewUrl));
++    };
++  }, [lootItems]);
++
++  const handleFilesSelected = (incoming: File[]) => {
++    const images = incoming.filter((f) => f.type.startsWith('image/'));
++    const skipped = incoming.length - images.length;
++    setErrors(skipped > 0 ? [`ข้าม ${skipped} ไฟล์ที่ไม่ใช่รูปภาพ`] : []);
++    setFiles((prev) => [...prev, ...images]);
++  };
++
++  const resolveSize = (w: number, h: number) => {
++    if (mode === 'percent') {
++      return { width: (w * percent) / 100, height: (h * percent) / 100 };
++    }
++    if (mode === 'exact') {
++      return { width: exactWidth, height: exactHeight };
++    }
++    // fit: shrink to fit the box, never enlarge
++    const limitW = maxWidth > 0 ? maxWidth : Infinity;
++    const limitH = maxHeight > 0 ? maxHeight : Infinity;
++    const ratio = Math.min(1, limitW / w, limitH / h);
++    return { width: w * ratio, height: h * ratio };
++  };
++
++  const validate = (): string | null => {
++    if (mode === 'fit' && maxWidth <= 0 && maxHeight <= 0) {
++      return 'กรุณาระบุความกว้างสูงสุดหรือความสูงสูงสุดอย่างน้อย 1 ค่า';
++    }
++    if (mode === 'exact' && (exactWidth < 1 || exactHeight < 1)) {
++      return 'ความกว้างและความสูงต้องมากกว่า 0';
++    }
++    return null;
++  };
++
++  const handleStart = async () => {
++    if (files.length === 0 || isCrafting) return;
++
++    const problem = validate();
++    if (problem) {
++      setErrors([problem]);
++      return;
++    }
++
++    playHammer();
++    setIsCrafting(true);
++    setProgress(5);
++    setLootItems([]);
++    setErrors([]);
++    setGpsCleaned(0);
++
++    const results: ForgedLootItem[] = [];
++    const failed: string[] = [];
++    let gpsCount = 0;
++
++    for (let i = 0; i < files.length; i++) {
++      const file = files[i];
++      try {
++        const hadGps = await hasExifGps(file);
++        const mime: OutputMime = format === 'keep' ? sameFormatMime(file) : format;
++        const forged = await forgeImage(file, {
++          mime,
++          quality: quality / 100,
++          resolveSize,
++        });
++
++        if (hadGps) gpsCount += 1;
++        const resized =
++          forged.width !== forged.sourceWidth || forged.height !== forged.sourceHeight;
++
++        results.push({
++          id: `${file.name}-${Date.now()}-${i}`,
++          originalName: file.name,
++          outputName: `${baseName(file.name)}_${forged.width}x${forged.height}.${MIME_EXT[mime]}`,
++          originalSize: file.size,
++          outputSize: forged.blob.size,
++          blob: forged.blob,
++          previewUrl: URL.createObjectURL(forged.blob),
++          width: forged.width,
++          height: forged.height,
++          note: [
++            resized ? `จาก ${forged.sourceWidth}×${forged.sourceHeight}px` : 'ขนาดเดิม (ไม่ต้องย่อ)',
++            hadGps ? 'ล้างพิกัด GPS แล้ว' : 'ล้าง EXIF แล้ว',
++          ].join(' • '),
++        });
++        playHammer();
++      } catch (err) {
++        failed.push(err instanceof Error ? err.message : `ปรับขนาด "${file.name}" ไม่สำเร็จ`);
++      }
++      setProgress(Math.round(((i + 1) / files.length) * 100));
++    }
++
++    setErrors(failed);
++    setGpsCleaned(gpsCount);
++    setLootItems(results);
++    setIsCrafting(false);
++    if (results.length > 0) playLevelUp();
++  };
++
++  const lossyOutput = format === 'image/jpeg' || format === 'image/webp' || format === 'keep';
++  const numberInput =
++    'w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none';
++
++  return (
++    <div className="space-y-6">
++      <ToolHeader
++        category="image"
++        titleTh="ปรับขนาดรูปภาพ"
++        titleEn="RESIZE & STRIP EXIF"
++        description="ปรับความกว้าง-ความสูงตามต้องการ พร้อมล้างข้อมูลพิกัด GPS และข้อมูลกล้องออกจากภาพ"
++      />
++
++      <PixelDropzone
++        accept="image/*"
++        acceptLabel="JPG, PNG, WebP"
++        files={files}
++        onFilesSelected={handleFilesSelected}
++        onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
++        onClearAll={() => {
++          setFiles([]);
++          setLootItems([]);
++          setErrors([]);
++        }}
++        accentColor="#42a5f5"
++      />
++
++      {errors.map((msg, i) => (
++        <ToolNotice key={i}>{msg}</ToolNotice>
++      ))}
++
++      <div className="rpg-window p-5 sm:p-6 space-y-5">
++        <div className="flex items-center justify-between border-b-2 border-[#36384a] pb-3">
++          <h2 className="font-pixel text-xs text-[#ffd780]">⚒️ FORGE PARAMETERS</h2>
++          <span className="text-xs text-[#a7b1c1]">เลือกวิธีปรับขนาด</span>
++        </div>
++
++        <div className="bg-[#1d1f29] p-4 border-2 border-[#36384a] space-y-4">
++          <div className="flex flex-wrap gap-2" role="group" aria-label="วิธีปรับขนาด">
++            {MODES.map((m) => (
++              <button
++                key={m.key}
++                type="button"
++                aria-pressed={mode === m.key}
++                onClick={() => {
++                  playClick();
++                  setMode(m.key);
++                }}
++                className={`${mode === m.key ? 'pixel-btn-gold' : 'pixel-btn-secondary'} px-3 py-2 text-xs sm:text-sm font-bold`}
++              >
++                {m.label}
++              </button>
++            ))}
++          </div>
++          <p className="text-[11px] text-[#a7b1c1]">{MODES.find((m) => m.key === mode)?.hint}</p>
++
++          {mode === 'fit' && (
++            <div className="space-y-3">
++              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
++                <div>
++                  <label htmlFor="max-w" className="block text-xs font-bold text-white mb-2">
++                    ความกว้างสูงสุด (px)
++                  </label>
++                  <input
++                    id="max-w"
++                    type="number"
++                    min={0}
++                    value={maxWidth}
++                    onChange={(e) => setMaxWidth(Math.max(0, Number(e.target.value)))}
++                    className={numberInput}
++                  />
++                </div>
++                <div>
++                  <label htmlFor="max-h" className="block text-xs font-bold text-white mb-2">
++                    ความสูงสูงสุด (px) — 0 = ไม่จำกัด
++                  </label>
++                  <input
++                    id="max-h"
++                    type="number"
++                    min={0}
++                    value={maxHeight}
++                    onChange={(e) => setMaxHeight(Math.max(0, Number(e.target.value)))}
++                    className={numberInput}
++                  />
++                </div>
++              </div>
++              <div className="flex flex-wrap items-center gap-2">
++                <span className="text-[11px] text-[#a7b1c1]">ขนาดยอดนิยม:</span>
++                {PRESETS.map((p) => (
++                  <button
++                    key={p}
++                    type="button"
++                    onClick={() => {
++                      playClick();
++                      setMaxWidth(p);
++                    }}
++                    className="pixel-btn-secondary px-2.5 py-1 text-[11px] font-bold"
++                  >
++                    {p}px
++                  </button>
++                ))}
++              </div>
++            </div>
++          )}
++
++          {mode === 'percent' && (
++            <div>
++              <div className="flex items-center justify-between mb-2">
++                <label htmlFor="resize-percent" className="text-xs sm:text-sm font-bold text-white">
++                  ขนาดเทียบกับต้นฉบับ
++                </label>
++                <span className="font-pixel text-xs text-[#ffd780]">{percent}%</span>
++              </div>
++              <input
++                id="resize-percent"
++                type="range"
++                min={10}
++                max={200}
++                step={5}
++                value={percent}
++                onChange={(e) => setPercent(Number(e.target.value))}
++                className="w-full pixel-slider"
++              />
++            </div>
++          )}
++
++          {mode === 'exact' && (
++            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
++              <div>
++                <label htmlFor="exact-w" className="block text-xs font-bold text-white mb-2">
++                  ความกว้าง (px)
++                </label>
++                <input
++                  id="exact-w"
++                  type="number"
++                  min={1}
++                  value={exactWidth}
++                  onChange={(e) => setExactWidth(Math.max(0, Number(e.target.value)))}
++                  className={numberInput}
++                />
++              </div>
++              <div>
++                <label htmlFor="exact-h" className="block text-xs font-bold text-white mb-2">
++                  ความสูง (px)
++                </label>
++                <input
++                  id="exact-h"
++                  type="number"
++                  min={1}
++                  value={exactHeight}
++                  onChange={(e) => setExactHeight(Math.max(0, Number(e.target.value)))}
++                  className={numberInput}
++                />
++              </div>
++            </div>
++          )}
++        </div>
++
++        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
++          <div className="bg-[#1d1f29] p-4 border-2 border-[#36384a]">
++            <label htmlFor="resize-format" className="block text-xs sm:text-sm font-bold text-white mb-2">
++              ฟอร์แมตผลลัพธ์
++            </label>
++            <select
++              id="resize-format"
++              value={format}
++              onChange={(e) => setFormat(e.target.value as FormatChoice)}
++              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none"
++            >
++              <option value="keep">เหมือนไฟล์เดิม</option>
++              <option value="image/jpeg">{MIME_LABEL['image/jpeg']}</option>
++              <option value="image/png">{MIME_LABEL['image/png']}</option>
++              <option value="image/webp">{MIME_LABEL['image/webp']}</option>
++            </select>
++          </div>
++
++          <div className="bg-[#1d1f29] p-4 border-2 border-[#36384a]">
++            <div className="flex items-center justify-between mb-2">
++              <label htmlFor="resize-quality" className="text-xs sm:text-sm font-bold text-white">
++                ระดับคุณภาพ (Quality)
++              </label>
++              <span className="font-pixel text-xs text-[#ffd780]">{quality}%</span>
++            </div>
++            <input
++              id="resize-quality"
++              type="range"
++              min={10}
++              max={100}
++              step={5}
++              value={quality}
++              disabled={!lossyOutput}
++              onChange={(e) => setQuality(Number(e.target.value))}
++              className="w-full pixel-slider"
++            />
++          </div>
++        </div>
++
++        <ToolNotice tone="info">
++          ภาพใหม่ถูกวาดลงผืนผ้าใบเปล่า จึงล้างข้อมูล EXIF ทั้งหมดอัตโนมัติ ทั้งพิกัด GPS ชื่อรุ่นกล้อง และวันเวลาที่ถ่าย
++        </ToolNotice>
++
++        <button
++          type="button"
++          disabled={files.length === 0 || isCrafting}
++          onClick={handleStart}
++          className="pixel-btn-gold w-full py-4 px-6 text-sm sm:text-base font-bold flex items-center justify-center gap-3"
++        >
++          <span>🔥 เริ่มปรับขนาดและล้างข้อมูล</span>
++          <span className="font-pixel text-xs">(RESIZE)</span>
++        </button>
++      </div>
++
++      {isCrafting && <PixelProgressBar progress={progress} />}
++
++      {!isCrafting && lootItems.length > 0 && gpsCleaned > 0 && (
++        <ToolNotice tone="info">
++          พบพิกัด GPS ในรูป {gpsCleaned} ไฟล์ และถูกลบออกจากไฟล์ใหม่เรียบร้อยแล้ว
++        </ToolNotice>
++      )}
++
++      {!isCrafting && (
++        <ForgeResults items={lootItems} zipName="pixelforgeth_resized_images.zip" />
++      )}
++    </div>
++  );
++}
+diff --git a/components/tools/PdfCompressWorkspace.tsx b/components/tools/PdfCompressWorkspace.tsx
+index 6241c34..d0187c0 100644
+--- a/components/tools/PdfCompressWorkspace.tsx
++++ b/components/tools/PdfCompressWorkspace.tsx
+@@ -4,8 +4,9 @@ import React, { useState } from 'react';
+ import { PDFDocument } from 'pdf-lib';
+ import { PixelDropzone } from '@/components/ui/PixelDropzone';
+ import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
+-import { LootCard, ForgedLootItem } from '@/components/ui/LootCard';
+-import { downloadAsZip } from '@/lib/zipHelper';
++import { ForgedLootItem } from '@/components/ui/LootCard';
++import { ForgeResults } from '@/components/ui/ForgeResults';
++import { ToolNotice } from '@/components/ui/ToolNotice';
+ import { useSound } from '@/components/context/SoundContext';
+ 
+ type PdfCompressMode = 'rasterize' | 'structure';
+@@ -45,7 +46,11 @@ async function compressPdfByRasterizing(
+   // โหลด pdfjs-dist เฉพาะฝั่ง Client
+   const pdfjsLib = await import('pdfjs-dist');
+   if (typeof window !== 'undefined' && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
+-    pdfjsLib.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
++    // Bundled with the site (no CDN needed)
++    pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
++      'pdfjs-dist/build/pdf.worker.min.mjs',
++      import.meta.url
++    ).toString();
+   }
+ 
+   const arrayBuffer = await file.arrayBuffer();
+@@ -114,6 +119,32 @@ async function compressPdfByRasterizing(
+   };
+ }
+ 
++/**
++ * A PDF made of page pictures can end up bigger than the original (for example,
++ * a text-only document). In that case we try the light mode, and if that does not
++ * help either we keep the original file, so the result is never worse than the input.
++ */
++async function keepSmallest(file: File, forged: ForgedLootItem): Promise<ForgedLootItem> {
++  if (forged.outputSize < file.size) return forged;
++
++  try {
++    const light = await compressPdfStructureOnly(file);
++    if (light.outputSize < file.size) {
++      return { ...light, note: 'ไฟล์ข้อความย่อเป็นภาพแล้วไม่เล็กลง จึงใช้โหมดคงข้อความแทน' };
++    }
++  } catch {
++    // fall through to the original file
++  }
++
++  return {
++    ...forged,
++    outputName: file.name,
++    outputSize: file.size,
++    blob: new Blob([await file.arrayBuffer()], { type: 'application/pdf' }),
++    note: 'ไฟล์นี้เล็กที่สุดแล้ว จึงคงไฟล์เดิมไว้ให้',
++  };
++}
++
+ export function PdfCompressWorkspace() {
+   const [files, setFiles] = useState<File[]>([]);
+   const [mode, setMode] = useState<PdfCompressMode>('rasterize');
+@@ -122,6 +153,7 @@ export function PdfCompressWorkspace() {
+   const [isCrafting, setIsCrafting] = useState<boolean>(false);
+   const [progress, setProgress] = useState<number>(0);
+   const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
++  const [failedNames, setFailedNames] = useState<string[]>([]);
+ 
+   const { playClick, playHammer, playLevelUp } = useSound();
+ 
+@@ -139,8 +171,10 @@ export function PdfCompressWorkspace() {
+     setIsCrafting(true);
+     setProgress(5);
+     setLootItems([]);
++    setFailedNames([]);
+ 
+     const results: ForgedLootItem[] = [];
++    const failed: string[] = [];
+ 
+     for (let i = 0; i < files.length; i++) {
+       const file = files[i];
+@@ -153,33 +187,23 @@ export function PdfCompressWorkspace() {
+                 setProgress(Math.round(overall));
+               });
+ 
+-        results.push(forged);
++        results.push(await keepSmallest(file, forged));
+         playHammer();
+       } catch (err) {
+         console.error(err);
++        failed.push(file.name);
+       }
+       setProgress(Math.round(((i + 1) / files.length) * 100));
+     }
+ 
+     setTimeout(() => {
++      setFailedNames(failed);
+       setLootItems(results);
+       setIsCrafting(false);
+-      playLevelUp();
++      if (results.length > 0) playLevelUp();
+     }, 200);
+   };
+ 
+-  const handleDownloadAllZip = async () => {
+-    if (lootItems.length === 0) return;
+-    playClick();
+-    await downloadAsZip(
+-      lootItems.map((item) => ({
+-        filename: item.outputName,
+-        blob: item.blob,
+-      })),
+-      'pixelforgeth_compressed_pdfs.zip'
+-    );
+-  };
+-
+   return (
+     <div className="space-y-6">
+       <div className="rpg-panel p-5 sm:p-6">
+@@ -212,6 +236,12 @@ export function PdfCompressWorkspace() {
+         accentColor="#7ee4e3"
+       />
+ 
++      {failedNames.length > 0 && (
++        <ToolNotice>
++          ย่อไฟล์เหล่านี้ไม่สำเร็จ (อาจถูกล็อกรหัสผ่านหรือเสียหาย): {failedNames.join(', ')}
++        </ToolNotice>
++      )}
++
+       <div className="rpg-window p-5 sm:p-6 space-y-5">
+         <div className="flex items-center justify-between border-b-2 border-[#36384a] pb-3">
+           <h2 className="font-pixel text-xs text-[#ffd780]">⚒️ PDF FORGE SETTINGS</h2>
+@@ -291,33 +321,7 @@ export function PdfCompressWorkspace() {
+ 
+       {isCrafting && <PixelProgressBar progress={progress} />}
+ 
+-      {lootItems.length > 0 && !isCrafting && (
+-        <section className="space-y-4">
+-          <div className="rpg-panel p-4 flex flex-wrap items-center justify-between gap-3 border-[#99ff88]">
+-            <div>
+-              <h2 className="font-pixel text-xs text-[#99ff88]">
+-                LEVEL UP! PDF FORGED ({lootItems.length} ITEMS)
+-              </h2>
+-              <p className="text-xs text-[#a7b1c1]">
+-                ประมวลผลไฟล์ PDF เสร็จสิ้น พร้อมเก็บเข้ากระเป๋า
+-              </p>
+-            </div>
+-            <button
+-              type="button"
+-              onClick={handleDownloadAllZip}
+-              className="pixel-btn-gold px-4 py-2.5 text-xs sm:text-sm font-bold"
+-            >
+-              📦 เก็บยกกล่อง (ZIP)
+-            </button>
+-          </div>
+-
+-          <div className="space-y-3">
+-            {lootItems.map((item) => (
+-              <LootCard key={item.id} item={item} />
+-            ))}
+-          </div>
+-        </section>
+-      )}
++      {!isCrafting && <ForgeResults items={lootItems} zipName="pixelforgeth_compressed_pdfs.zip" />}
+     </div>
+   );
+ }
+\ No newline at end of file
+diff --git a/components/tools/PdfSplitWorkspace.tsx b/components/tools/PdfSplitWorkspace.tsx
+new file mode 100644
+index 0000000..e6ea3e0
+--- /dev/null
++++ b/components/tools/PdfSplitWorkspace.tsx
+@@ -0,0 +1,293 @@
++'use client';
++
++import React, { useState } from 'react';
++import { PDFDocument } from 'pdf-lib';
++import { PixelDropzone } from '@/components/ui/PixelDropzone';
++import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
++import { ForgedLootItem } from '@/components/ui/LootCard';
++import { ForgeResults } from '@/components/ui/ForgeResults';
++import { ToolHeader } from '@/components/ui/ToolHeader';
++import { ToolNotice } from '@/components/ui/ToolNotice';
++import { useSound } from '@/components/context/SoundContext';
++import { parsePageRanges, rangeLabel } from '@/lib/pdfRanges';
++
++type SplitMode = 'each' | 'range' | 'chunk';
++
++const MODES: { key: SplitMode; label: string; hint: string }[] = [
++  { key: 'each', label: 'แยกทุกหน้า', hint: 'หนึ่งหน้าเป็นหนึ่งไฟล์ PDF' },
++  { key: 'range', label: 'ดึงเฉพาะหน้า', hint: 'ระบุหน้าที่ต้องการ เช่น 1-3, 5, 8-10' },
++  { key: 'chunk', label: 'แบ่งทุก N หน้า', hint: 'แบ่งเอกสารเป็นส่วนละเท่า ๆ กัน' },
++];
++
++const ENCRYPTED_MESSAGE = 'ไฟล์ PDF นี้ถูกล็อกด้วยรหัสผ่าน กรุณาปลดล็อกก่อนแล้วลองใหม่';
++
++function isEncryptedError(err: unknown): boolean {
++  return err instanceof Error && /encrypt/i.test(`${err.name} ${err.message}`);
++}
++
++export function PdfSplitWorkspace() {
++  const [file, setFile] = useState<File | null>(null);
++  const [pageCount, setPageCount] = useState<number>(0);
++  const [mode, setMode] = useState<SplitMode>('each');
++  const [rangeText, setRangeText] = useState<string>('1-3');
++  const [separateRanges, setSeparateRanges] = useState<boolean>(false);
++  const [chunkSize, setChunkSize] = useState<number>(5);
++  const [isCrafting, setIsCrafting] = useState(false);
++  const [progress, setProgress] = useState(0);
++  const [errorMsg, setErrorMsg] = useState<string | null>(null);
++  const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
++
++  const { playClick, playHammer, playLevelUp } = useSound();
++
++  const handleFilesSelected = async (incoming: File[]) => {
++    setErrorMsg(null);
++    setLootItems([]);
++    setPageCount(0);
++
++    const pdf = incoming.find(
++      (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
++    );
++    if (!pdf) {
++      setFile(null);
++      setErrorMsg('กรุณาเลือกไฟล์ PDF');
++      return;
++    }
++    setFile(pdf);
++
++    try {
++      const doc = await PDFDocument.load(await pdf.arrayBuffer());
++      setPageCount(doc.getPageCount());
++    } catch (err) {
++      setFile(null);
++      setErrorMsg(isEncryptedError(err) ? ENCRYPTED_MESSAGE : 'อ่านไฟล์ PDF นี้ไม่ได้ ไฟล์อาจเสียหาย');
++    }
++  };
++
++  const buildPlan = (): { groups: number[][]; names: string[] } | { error: string } => {
++    const base = (file?.name ?? 'document').replace(/\.pdf$/i, '');
++
++    if (mode === 'each') {
++      const groups = Array.from({ length: pageCount }, (_, i) => [i + 1]);
++      return { groups, names: groups.map((g) => `${base}_p${g[0]}.pdf`) };
++    }
++
++    if (mode === 'chunk') {
++      if (!Number.isInteger(chunkSize) || chunkSize < 1) {
++        return { error: 'จำนวนหน้าต่อไฟล์ต้องเป็นจำนวนเต็มตั้งแต่ 1 ขึ้นไป' };
++      }
++      const groups: number[][] = [];
++      for (let start = 1; start <= pageCount; start += chunkSize) {
++        const end = Math.min(pageCount, start + chunkSize - 1);
++        groups.push(Array.from({ length: end - start + 1 }, (_, i) => start + i));
++      }
++      return {
++        groups,
++        names: groups.map((g, i) => `${base}_part${i + 1}_p${rangeLabel(g)}.pdf`),
++      };
++    }
++
++    const parsed = parsePageRanges(rangeText, pageCount);
++    if (parsed.error) return { error: parsed.error };
++
++    if (separateRanges) {
++      return {
++        groups: parsed.ranges,
++        names: parsed.ranges.map((g) => `${base}_p${rangeLabel(g)}.pdf`),
++      };
++    }
++    const merged = parsed.ranges.flat();
++    return { groups: [merged], names: [`${base}_selected_pages.pdf`] };
++  };
++
++  const handleStart = async () => {
++    if (!file || pageCount === 0 || isCrafting) return;
++
++    const plan = buildPlan();
++    if ('error' in plan) {
++      setErrorMsg(plan.error);
++      return;
++    }
++
++    setErrorMsg(null);
++    playHammer();
++    setIsCrafting(true);
++    setProgress(5);
++    setLootItems([]);
++
++    try {
++      const source = await PDFDocument.load(await file.arrayBuffer());
++      const results: ForgedLootItem[] = [];
++
++      for (let i = 0; i < plan.groups.length; i++) {
++        const pages = plan.groups[i];
++        const out = await PDFDocument.create();
++        const copied = await out.copyPages(
++          source,
++          pages.map((p) => p - 1)
++        );
++        copied.forEach((page) => out.addPage(page));
++
++        const bytes = await out.save({ useObjectStreams: true });
++        const blob = new Blob([new Uint8Array(bytes)], { type: 'application/pdf' });
++
++        results.push({
++          id: `split-${Date.now()}-${i}`,
++          originalName: file.name,
++          outputName: plan.names[i],
++          originalSize: 0, // a part has no "original size" of its own
++          outputSize: blob.size,
++          blob,
++          note: `หน้า ${pages.length > 8 ? rangeLabel(pages) : pages.join(', ')} (${pages.length} หน้า)`,
++        });
++
++        if (i % 5 === 0) playHammer();
++        setProgress(Math.round(((i + 1) / plan.groups.length) * 100));
++        // let the browser repaint between big files
++        await new Promise((r) => setTimeout(r, 0));
++      }
++
++      setLootItems(results);
++      playLevelUp();
++    } catch (err) {
++      console.error(err);
++      setErrorMsg(isEncryptedError(err) ? ENCRYPTED_MESSAGE : 'แยกหน้า PDF ไม่สำเร็จ ไฟล์อาจเสียหายหรือมีโครงสร้างที่ไม่รองรับ');
++    } finally {
++      setIsCrafting(false);
++    }
++  };
++
++  const numberInput =
++    'w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none';
++
++  return (
++    <div className="space-y-6">
++      <ToolHeader
++        category="pdf"
++        titleTh="แยกหน้า PDF"
++        titleEn="SPLIT PDF"
++        description="ดึงเฉพาะหน้าที่ต้องการ หรือแยกเอกสารออกเป็นหลายไฟล์ ทำงานในเบราว์เซอร์ไม่ส่งไฟล์ออกนอกเครื่อง"
++      />
++
++      <PixelDropzone
++        accept="application/pdf,.pdf"
++        acceptLabel="PDF (ทีละ 1 ไฟล์)"
++        multiple={false}
++        files={file ? [file] : []}
++        onFilesSelected={handleFilesSelected}
++        onRemoveFile={() => {
++          setFile(null);
++          setPageCount(0);
++          setLootItems([]);
++        }}
++        onClearAll={() => {
++          setFile(null);
++          setPageCount(0);
++          setLootItems([]);
++          setErrorMsg(null);
++        }}
++        accentColor="#7ee4e3"
++      />
++
++      {errorMsg && <ToolNotice>{errorMsg}</ToolNotice>}
++
++      {file && pageCount > 0 && (
++        <ToolNotice tone="info">
++          เอกสารนี้มี <strong>{pageCount}</strong> หน้า
++        </ToolNotice>
++      )}
++
++      <div className="rpg-window p-5 sm:p-6 space-y-5">
++        <div className="flex items-center justify-between border-b-2 border-[#36384a] pb-3">
++          <h2 className="font-pixel text-xs text-[#ffd780]">⚒️ FORGE PARAMETERS</h2>
++          <span className="text-xs text-[#a7b1c1]">เลือกวิธีแยกหน้า</span>
++        </div>
++
++        <div className="bg-[#1d1f29] p-4 border-2 border-[#36384a] space-y-4">
++          <div className="flex flex-wrap gap-2" role="group" aria-label="วิธีแยกหน้า">
++            {MODES.map((m) => (
++              <button
++                key={m.key}
++                type="button"
++                aria-pressed={mode === m.key}
++                onClick={() => {
++                  playClick();
++                  setMode(m.key);
++                  setErrorMsg(null);
++                }}
++                className={`${mode === m.key ? 'pixel-btn-gold' : 'pixel-btn-secondary'} px-3 py-2 text-xs sm:text-sm font-bold`}
++              >
++                {m.label}
++              </button>
++            ))}
++          </div>
++          <p className="text-[11px] text-[#a7b1c1]">{MODES.find((m) => m.key === mode)?.hint}</p>
++
++          {mode === 'range' && (
++            <div className="space-y-3">
++              <div>
++                <label htmlFor="page-range" className="block text-xs font-bold text-white mb-2">
++                  หน้าที่ต้องการ
++                </label>
++                <input
++                  id="page-range"
++                  type="text"
++                  value={rangeText}
++                  onChange={(e) => setRangeText(e.target.value)}
++                  placeholder="1-3, 5, 8-10"
++                  className={numberInput}
++                />
++              </div>
++              <label className="flex items-center gap-2 text-xs sm:text-sm text-white cursor-pointer">
++                <input
++                  type="checkbox"
++                  checked={separateRanges}
++                  onChange={(e) => setSeparateRanges(e.target.checked)}
++                  className="w-4 h-4 accent-[#ffd780]"
++                />
++                แยกแต่ละช่วงเป็นคนละไฟล์
++              </label>
++            </div>
++          )}
++
++          {mode === 'chunk' && (
++            <div>
++              <label htmlFor="chunk-size" className="block text-xs font-bold text-white mb-2">
++                จำนวนหน้าต่อไฟล์
++              </label>
++              <input
++                id="chunk-size"
++                type="number"
++                min={1}
++                value={chunkSize}
++                onChange={(e) => setChunkSize(Math.floor(Number(e.target.value)))}
++                className={numberInput}
++              />
++            </div>
++          )}
++        </div>
++
++        <button
++          type="button"
++          disabled={!file || pageCount === 0 || isCrafting}
++          onClick={handleStart}
++          className="pixel-btn-gold w-full py-4 px-6 text-sm sm:text-base font-bold flex items-center justify-center gap-3"
++        >
++          <span>🔥 เริ่มแยกหน้า</span>
++          <span className="font-pixel text-xs">(SPLIT PDF)</span>
++        </button>
++      </div>
++
++      {isCrafting && <PixelProgressBar progress={progress} />}
++
++      {!isCrafting && (
++        <ForgeResults
++          items={lootItems}
++          zipName="pixelforgeth_split_pdf.zip"
++          inputBytes={file?.size}
++          neutral
++          unitLabel="ไฟล์"
++        />
++      )}
++    </div>
++  );
++}
+diff --git a/components/tools/VideoCompressWorkspace.tsx b/components/tools/VideoCompressWorkspace.tsx
+index d08c57c..2fdd2fd 100644
+--- a/components/tools/VideoCompressWorkspace.tsx
++++ b/components/tools/VideoCompressWorkspace.tsx
+@@ -1,13 +1,13 @@
+ 'use client';
+ 
+-import React, { useState, useRef, useEffect } from 'react';
+-import { FFmpeg } from '@ffmpeg/ffmpeg';
++import React, { useState, useEffect } from 'react';
+ import { fetchFile } from '@ffmpeg/util';
+ import { PixelDropzone } from '@/components/ui/PixelDropzone';
+ import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
+-import { LootCard, ForgedLootItem } from '@/components/ui/LootCard';
+-import { downloadAsZip } from '@/lib/zipHelper';
++import { ForgedLootItem } from '@/components/ui/LootCard';
++import { ForgeResults } from '@/components/ui/ForgeResults';
+ import { useSound } from '@/components/context/SoundContext';
++import { getFfmpeg, resetFfmpeg, setFfmpegProgressHandler } from '@/lib/ffmpegLoader';
+ 
+ const MAX_VIDEO_BYTES = 250 * 1024 * 1024; // แนะนำไม่เกิน 250MB ป้องกัน RAM เบราว์เซอร์เต็ม
+ 
+@@ -21,7 +21,6 @@ export function VideoCompressWorkspace() {
+   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+   const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
+ 
+-  const ffmpegRef = useRef<FFmpeg | null>(null);
+   const { playClick, playHammer, playLevelUp } = useSound();
+ 
+   useEffect(() => {
+@@ -32,24 +31,6 @@ export function VideoCompressWorkspace() {
+     };
+   }, [lootItems]);
+ 
+-  const ensureFfmpegLoaded = async (): Promise<FFmpeg> => {
+-    if (!ffmpegRef.current) {
+-      ffmpegRef.current = new FFmpeg();
+-    }
+-    const ffmpeg = ffmpegRef.current;
+-
+-    ffmpeg.on('progress', ({ progress: p }) => {
+-      const clampedRatio = Math.max(0, Math.min(1, p));
+-      setProgress(Math.round(clampedRatio * 100));
+-    });
+-
+-    if (!ffmpeg.loaded) {
+-      setStatusText('กำลังปลุกเอนจิน FFmpeg ในเบราว์เซอร์...');
+-      await ffmpeg.load();
+-    }
+-    return ffmpeg;
+-  };
+-
+   const handleFilesSelected = (incoming: File[]) => {
+     setErrorMsg(null);
+     const validVideos = incoming.filter((f) => {
+@@ -73,7 +54,8 @@ export function VideoCompressWorkspace() {
+     setLootItems([]);
+ 
+     try {
+-      const ffmpeg = await ensureFfmpegLoaded();
++      const ffmpeg = await getFfmpeg(setStatusText);
++      setFfmpegProgressHandler((ratio) => setProgress(Math.max(2, Math.round(ratio * 100))));
+       const results: ForgedLootItem[] = [];
+ 
+       for (let i = 0; i < files.length; i++) {
+@@ -105,15 +87,30 @@ export function VideoCompressWorkspace() {
+         const previewUrl = URL.createObjectURL(blob);
+         const baseName = file.name.replace(/\.[^/.]+$/, '');
+ 
+-        results.push({
+-          id: `${file.name}-${Date.now()}-${i}`,
+-          originalName: file.name,
+-          outputName: `${baseName}_compressed.mp4`,
+-          originalSize: file.size,
+-          outputSize: blob.size,
+-          blob,
+-          previewUrl,
+-        });
++        if (blob.size >= file.size) {
++          // Already well compressed: hand back the original so we never make it bigger.
++          URL.revokeObjectURL(previewUrl);
++          results.push({
++            id: `${file.name}-${Date.now()}-${i}`,
++            originalName: file.name,
++            outputName: file.name,
++            originalSize: file.size,
++            outputSize: file.size,
++            blob: file,
++            previewUrl: URL.createObjectURL(file),
++            note: 'วิดีโอนี้บีบอัดมาดีอยู่แล้ว จึงคงไฟล์เดิมไว้ให้',
++          });
++        } else {
++          results.push({
++            id: `${file.name}-${Date.now()}-${i}`,
++            originalName: file.name,
++            outputName: `${baseName}_compressed.mp4`,
++            originalSize: file.size,
++            outputSize: blob.size,
++            blob,
++            previewUrl,
++          });
++        }
+ 
+         await ffmpeg.deleteFile(inputName).catch(() => {});
+         await ffmpeg.deleteFile(outputNameInternal).catch(() => {});
+@@ -124,26 +121,14 @@ export function VideoCompressWorkspace() {
+       playLevelUp();
+     } catch (err) {
+       console.error(err);
+-      setErrorMsg(
+-        'ไม่สามารถประมวลผลวิดีโอได้ กรุณาตรวจสอบว่าเบราว์เซอร์รองรับ SharedArrayBuffer และเปิด COOP/COEP headers ใน next.config.mjs แล้ว'
+-      );
++      resetFfmpeg();
++      setErrorMsg('ย่อวิดีโอไม่สำเร็จ ลองใช้ไฟล์ที่เล็กลง หรือรีเฟรชหน้าแล้วลองใหม่อีกครั้ง');
+     } finally {
++      setFfmpegProgressHandler(null);
+       setIsCrafting(false);
+     }
+   };
+ 
+-  const handleDownloadAllZip = async () => {
+-    if (lootItems.length === 0) return;
+-    playClick();
+-    await downloadAsZip(
+-      lootItems.map((item) => ({
+-        filename: item.outputName,
+-        blob: item.blob,
+-      })),
+-      'pixelforgeth_compressed_videos.zip'
+-    );
+-  };
+-
+   return (
+     <div className="space-y-6">
+       <div className="rpg-panel p-5 sm:p-6">
+@@ -248,33 +233,7 @@ export function VideoCompressWorkspace() {
+ 
+       {isCrafting && <PixelProgressBar progress={progress} statusText={statusText} />}
+ 
+-      {lootItems.length > 0 && !isCrafting && (
+-        <section className="space-y-4">
+-          <div className="rpg-panel p-4 flex flex-wrap items-center justify-between gap-3 border-[#99ff88]">
+-            <div>
+-              <h2 className="font-pixel text-xs text-[#99ff88]">
+-                LEVEL UP! VIDEO FORGED ({lootItems.length} ITEMS)
+-              </h2>
+-              <p className="text-xs text-[#a7b1c1]">
+-                บีบอัดวิดีโอเสร็จสิ้น พร้อมดาวน์โหลดทีละไฟล์หรือรวม ZIP
+-              </p>
+-            </div>
+-            <button
+-              type="button"
+-              onClick={handleDownloadAllZip}
+-              className="pixel-btn-gold px-4 py-2.5 text-xs sm:text-sm font-bold"
+-            >
+-              📦 เก็บยกกล่อง (ZIP)
+-            </button>
+-          </div>
+-
+-          <div className="space-y-3">
+-            {lootItems.map((item) => (
+-              <LootCard key={item.id} item={item} />
+-            ))}
+-          </div>
+-        </section>
+-      )}
++      {!isCrafting && <ForgeResults items={lootItems} zipName="pixelforgeth_compressed_videos.zip" />}
+     </div>
+   );
+ }
+\ No newline at end of file
+diff --git a/components/tools/VideoConvertWorkspace.tsx b/components/tools/VideoConvertWorkspace.tsx
+new file mode 100644
+index 0000000..0dc101b
+--- /dev/null
++++ b/components/tools/VideoConvertWorkspace.tsx
+@@ -0,0 +1,351 @@
++'use client';
++
++import React, { useEffect, useState } from 'react';
++import { fetchFile } from '@ffmpeg/util';
++import { PixelDropzone } from '@/components/ui/PixelDropzone';
++import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
++import { ForgedLootItem } from '@/components/ui/LootCard';
++import { ForgeResults } from '@/components/ui/ForgeResults';
++import { ToolHeader } from '@/components/ui/ToolHeader';
++import { ToolNotice } from '@/components/ui/ToolNotice';
++import { useSound } from '@/components/context/SoundContext';
++import {
++  clearFfmpegLog,
++  getFfmpeg,
++  getFfmpegLog,
++  resetFfmpeg,
++  setFfmpegProgressHandler,
++} from '@/lib/ffmpegLoader';
++import { baseName, fileExt } from '@/lib/imageForge';
++
++type ConvertTarget = 'mp3' | 'gif';
++
++const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
++const MAX_GIF_SECONDS = 20;
++const GIF_WIDTHS = [240, 320, 480, 640];
++const GIF_FPS = [8, 10, 12, 15];
++const MP3_BITRATES = [96, 128, 192, 256, 320];
++
++function explainError(log: string): string {
++  if (/does not contain any stream|Stream map .* matches no streams/i.test(log)) {
++    return 'วิดีโอนี้ไม่มีแทร็กเสียง จึงสกัดเป็น MP3 ไม่ได้';
++  }
++  if (/Invalid data found|moov atom not found|could not find codec/i.test(log)) {
++    return 'อ่านไฟล์วิดีโอนี้ไม่ได้ ไฟล์อาจเสียหายหรือใช้โคเดกที่ไม่รองรับ';
++  }
++  return 'แปลงไฟล์ไม่สำเร็จ ลองใช้ไฟล์ที่เล็กลงหรือรีเฟรชหน้าแล้วลองใหม่';
++}
++
++export function VideoConvertWorkspace() {
++  const [files, setFiles] = useState<File[]>([]);
++  const [target, setTarget] = useState<ConvertTarget>('mp3');
++  const [bitrate, setBitrate] = useState<number>(192);
++  const [gifWidth, setGifWidth] = useState<number>(480);
++  const [gifFps, setGifFps] = useState<number>(12);
++  const [gifStart, setGifStart] = useState<number>(0);
++  const [gifDuration, setGifDuration] = useState<number>(5);
++  const [isCrafting, setIsCrafting] = useState(false);
++  const [progress, setProgress] = useState(0);
++  const [statusText, setStatusText] = useState('');
++  const [errorMsg, setErrorMsg] = useState<string | null>(null);
++  const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
++
++  const { playClick, playHammer, playLevelUp } = useSound();
++
++  useEffect(() => {
++    return () => {
++      lootItems.forEach((item) => item.previewUrl && URL.revokeObjectURL(item.previewUrl));
++    };
++  }, [lootItems]);
++
++  useEffect(() => () => setFfmpegProgressHandler(null), []);
++
++  const handleFilesSelected = (incoming: File[]) => {
++    setErrorMsg(null);
++    const valid = incoming.filter((f) => {
++      const isVideo = f.type.startsWith('video/') || /\.(mp4|webm|mov|mkv|avi)$/i.test(f.name);
++      if (!isVideo) return false;
++      if (f.size > MAX_VIDEO_BYTES) {
++        setErrorMsg(`ไฟล์ "${f.name}" ใหญ่เกิน 250MB อาจทำให้เบราว์เซอร์ค้าง`);
++        return false;
++      }
++      return true;
++    });
++    setFiles((prev) => [...prev, ...valid]);
++  };
++
++  const handleStart = async () => {
++    if (files.length === 0 || isCrafting) return;
++
++    if (target === 'gif' && (gifDuration <= 0 || gifDuration > MAX_GIF_SECONDS)) {
++      setErrorMsg(`ความยาว GIF ต้องอยู่ระหว่าง 1 ถึง ${MAX_GIF_SECONDS} วินาที (GIF ยาวเกินไปไฟล์จะใหญ่มาก)`);
++      return;
++    }
++
++    setErrorMsg(null);
++    playHammer();
++    setIsCrafting(true);
++    setProgress(2);
++    setLootItems([]);
++
++    const results: ForgedLootItem[] = [];
++    const failed: string[] = [];
++
++    try {
++      let ffmpeg = await getFfmpeg(setStatusText);
++
++      for (let i = 0; i < files.length; i++) {
++        const file = files[i];
++        setStatusText(`กำลังหลอม (${i + 1}/${files.length}): ${file.name}`);
++        setProgress(Math.round((i / files.length) * 100));
++        setFfmpegProgressHandler((ratio) =>
++          setProgress(Math.round(((i + ratio) / files.length) * 100))
++        );
++        clearFfmpegLog();
++
++        const ext = fileExt(file.name) || 'mp4';
++        const inputName = `convert_in_${i}.${ext}`;
++        const outputInternal = `convert_out_${i}.${target}`;
++
++        try {
++          await ffmpeg.writeFile(inputName, await fetchFile(file));
++
++          const args =
++            target === 'mp3'
++              ? ['-i', inputName, '-vn', '-c:a', 'libmp3lame', '-b:a', `${bitrate}k`, outputInternal]
++              : [
++                  '-ss', String(gifStart),
++                  '-t', String(gifDuration),
++                  '-i', inputName,
++                  '-vf',
++                  `fps=${gifFps},scale=${gifWidth}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=128[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5`,
++                  '-loop', '0',
++                  outputInternal,
++                ];
++
++          const code = await ffmpeg.exec(args);
++          if (code !== 0) throw new Error(`ffmpeg exit code ${code}`);
++
++          const data = await ffmpeg.readFile(outputInternal);
++          const bytes = data instanceof Uint8Array ? data : new TextEncoder().encode(data);
++          if (bytes.length === 0) throw new Error('empty output');
++
++          const mime = target === 'mp3' ? 'audio/mpeg' : 'image/gif';
++          const blob = new Blob([new Uint8Array(bytes)], { type: mime });
++
++          results.push({
++            id: `${file.name}-${Date.now()}-${i}`,
++            originalName: file.name,
++            outputName: `${baseName(file.name)}.${target}`,
++            originalSize: file.size,
++            outputSize: blob.size,
++            blob,
++            previewUrl: target === 'gif' ? URL.createObjectURL(blob) : undefined,
++            note:
++              target === 'mp3'
++                ? `MP3 ${bitrate} kbps`
++                : `GIF ${gifWidth}px • ${gifFps} fps • ${gifDuration} วินาที`,
++          });
++          playHammer();
++        } catch (err) {
++          console.error(err);
++          failed.push(`${file.name}: ${explainError(getFfmpegLog())}`);
++          // the engine may be in a bad state after an error, start fresh next time
++          resetFfmpeg();
++          if (i < files.length - 1) {
++            ffmpeg = await getFfmpeg(setStatusText);
++          }
++        } finally {
++          await ffmpeg.deleteFile(inputName).catch(() => {});
++          await ffmpeg.deleteFile(outputInternal).catch(() => {});
++        }
++      }
++
++      setProgress(100);
++      setLootItems(results);
++      if (results.length > 0) playLevelUp();
++      if (failed.length > 0) setErrorMsg(failed.join('\n'));
++    } catch (err) {
++      console.error(err);
++      resetFfmpeg();
++      setErrorMsg('โหลดเอนจิน FFmpeg ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วรีเฟรชหน้าอีกครั้ง');
++    } finally {
++      setFfmpegProgressHandler(null);
++      setIsCrafting(false);
++    }
++  };
++
++  const numberInput =
++    'w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none';
++  const selectInput = numberInput;
++
++  return (
++    <div className="space-y-6">
++      <ToolHeader
++        category="video"
++        titleTh="วิดีโอเป็น MP3 / GIF"
++        titleEn="VIDEO TO MP3 / GIF"
++        description="สกัดไฟล์เสียง MP3 ออกจากวิดีโอ หรือหลอมคลิปสั้นให้เป็นภาพเคลื่อนไหว GIF ในเบราว์เซอร์ 100%"
++        badge="FFMPEG.WASM • LOCAL"
++        badgeColor="#ffd780"
++      />
++
++      <PixelDropzone
++        accept="video/*,.mkv,.avi"
++        acceptLabel="MP4, WebM, MOV (ไม่เกิน 250MB)"
++        files={files}
++        onFilesSelected={handleFilesSelected}
++        onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
++        onClearAll={() => {
++          setFiles([]);
++          setLootItems([]);
++          setErrorMsg(null);
++        }}
++        accentColor="#99ff88"
++      />
++
++      {errorMsg && (
++        <ToolNotice>
++          <span className="whitespace-pre-line">{errorMsg}</span>
++        </ToolNotice>
++      )}
++
++      <div className="rpg-window p-5 sm:p-6 space-y-5">
++        <div className="flex items-center justify-between border-b-2 border-[#36384a] pb-3">
++          <h2 className="font-pixel text-xs text-[#ffd780]">⚒️ FORGE PARAMETERS</h2>
++          <span className="text-xs text-[#a7b1c1]">เลือกสิ่งที่ต้องการสกัด</span>
++        </div>
++
++        <div className="bg-[#1d1f29] p-4 border-2 border-[#36384a] space-y-4">
++          <div className="flex flex-wrap gap-2" role="group" aria-label="ฟอร์แมตผลลัพธ์">
++            {(['mp3', 'gif'] as ConvertTarget[]).map((t) => (
++              <button
++                key={t}
++                type="button"
++                aria-pressed={target === t}
++                onClick={() => {
++                  playClick();
++                  setTarget(t);
++                }}
++                className={`${target === t ? 'pixel-btn-gold' : 'pixel-btn-secondary'} px-4 py-2 text-xs sm:text-sm font-bold`}
++              >
++                {t === 'mp3' ? '🎵 เสียง MP3' : '🖼️ ภาพเคลื่อนไหว GIF'}
++              </button>
++            ))}
++          </div>
++
++          {target === 'mp3' && (
++            <div>
++              <label htmlFor="mp3-bitrate" className="block text-xs font-bold text-white mb-2">
++                คุณภาพเสียง (Bitrate)
++              </label>
++              <select
++                id="mp3-bitrate"
++                value={bitrate}
++                onChange={(e) => setBitrate(Number(e.target.value))}
++                className={selectInput}
++              >
++                {MP3_BITRATES.map((b) => (
++                  <option key={b} value={b}>
++                    {b} kbps {b === 192 ? '(แนะนำ)' : ''}
++                  </option>
++                ))}
++              </select>
++            </div>
++          )}
++
++          {target === 'gif' && (
++            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
++              <div>
++                <label htmlFor="gif-start" className="block text-xs font-bold text-white mb-2">
++                  เริ่มที่วินาทีที่
++                </label>
++                <input
++                  id="gif-start"
++                  type="number"
++                  min={0}
++                  step={0.5}
++                  value={gifStart}
++                  onChange={(e) => setGifStart(Math.max(0, Number(e.target.value)))}
++                  className={numberInput}
++                />
++              </div>
++              <div>
++                <label htmlFor="gif-duration" className="block text-xs font-bold text-white mb-2">
++                  ความยาว (วินาที, สูงสุด {MAX_GIF_SECONDS})
++                </label>
++                <input
++                  id="gif-duration"
++                  type="number"
++                  min={1}
++                  max={MAX_GIF_SECONDS}
++                  step={0.5}
++                  value={gifDuration}
++                  onChange={(e) => setGifDuration(Number(e.target.value))}
++                  className={numberInput}
++                />
++              </div>
++              <div>
++                <label htmlFor="gif-width" className="block text-xs font-bold text-white mb-2">
++                  ความกว้าง
++                </label>
++                <select
++                  id="gif-width"
++                  value={gifWidth}
++                  onChange={(e) => setGifWidth(Number(e.target.value))}
++                  className={selectInput}
++                >
++                  {GIF_WIDTHS.map((w) => (
++                    <option key={w} value={w}>
++                      {w}px
++                    </option>
++                  ))}
++                </select>
++              </div>
++              <div>
++                <label htmlFor="gif-fps" className="block text-xs font-bold text-white mb-2">
++                  ความลื่นไหล (เฟรมต่อวินาที)
++                </label>
++                <select
++                  id="gif-fps"
++                  value={gifFps}
++                  onChange={(e) => setGifFps(Number(e.target.value))}
++                  className={selectInput}
++                >
++                  {GIF_FPS.map((f) => (
++                    <option key={f} value={f}>
++                      {f} fps
++                    </option>
++                  ))}
++                </select>
++              </div>
++              <p className="sm:col-span-2 text-[11px] text-[#a7b1c1]">
++                GIF เก็บสีได้จำกัดและไฟล์มักใหญ่กว่าวิดีโอต้นฉบับ ลดความกว้างหรือ fps หากต้องการไฟล์เล็กลง
++              </p>
++            </div>
++          )}
++        </div>
++
++        <button
++          type="button"
++          disabled={files.length === 0 || isCrafting}
++          onClick={handleStart}
++          className="pixel-btn-gold w-full py-4 px-6 text-sm sm:text-base font-bold flex items-center justify-center gap-3"
++        >
++          <span>🔥 เริ่มหลอม {target === 'mp3' ? 'เสียง MP3' : 'ภาพ GIF'}</span>
++          <span className="font-pixel text-xs">({target.toUpperCase()})</span>
++        </button>
++      </div>
++
++      {isCrafting && <PixelProgressBar progress={progress} statusText={statusText} />}
++
++      {!isCrafting && (
++        <ForgeResults
++          items={lootItems}
++          zipName={`pixelforgeth_video_to_${target}.zip`}
++          neutral={target === 'gif'}
++        />
++      )}
++    </div>
++  );
++}
+diff --git a/components/ui/ForgeResults.tsx b/components/ui/ForgeResults.tsx
+new file mode 100644
+index 0000000..c450c55
+--- /dev/null
++++ b/components/ui/ForgeResults.tsx
+@@ -0,0 +1,90 @@
++'use client';
++
++import React, { useState } from 'react';
++import { LootCard, ForgedLootItem } from '@/components/ui/LootCard';
++import { ForgeSummary } from '@/components/ui/ForgeSummary';
++import { downloadAsZip } from '@/lib/zipHelper';
++import { useSound } from '@/components/context/SoundContext';
++
++interface ForgeResultsProps {
++  items: ForgedLootItem[];
++  zipName?: string;
++  /** Long lists show only the first items on screen. The ZIP always has all of them. */
++  maxVisible?: number;
++  inputBytes?: number;
++  outputBytes?: number;
++  neutral?: boolean;
++  unitLabel?: string;
++}
++
++/** Everything after a forge: summary banner, download-all button and the loot cards. */
++export function ForgeResults({
++  items,
++  zipName = 'pixelforgeth_loot.zip',
++  maxVisible = 12,
++  inputBytes,
++  outputBytes,
++  neutral,
++  unitLabel,
++}: ForgeResultsProps) {
++  const { playClick } = useSound();
++  const [zipping, setZipping] = useState(false);
++
++  if (items.length === 0) return null;
++
++  const visible = items.slice(0, maxVisible);
++  const hiddenCount = items.length - visible.length;
++
++  const handleZip = async () => {
++    playClick();
++    setZipping(true);
++    try {
++      await downloadAsZip(
++        items.map((item) => ({ filename: item.outputName, blob: item.blob })),
++        zipName
++      );
++    } finally {
++      setZipping(false);
++    }
++  };
++
++  return (
++    <section className="space-y-4" aria-label="ผลลัพธ์การหลอม">
++      <ForgeSummary
++        items={items}
++        inputBytes={inputBytes}
++        outputBytes={outputBytes}
++        neutral={neutral}
++        unitLabel={unitLabel}
++      />
++
++      {items.length > 1 && (
++        <div className="rpg-panel p-4 flex flex-wrap items-center justify-between gap-3">
++          <p className="text-xs sm:text-sm text-[#a7b1c1]">
++            เก็บทีละชิ้น หรือเก็บยกกล่องทั้ง {items.length} ไฟล์เป็น ZIP
++          </p>
++          <button
++            type="button"
++            onClick={handleZip}
++            disabled={zipping}
++            className="pixel-btn-gold px-4 py-2.5 text-xs sm:text-sm font-bold"
++          >
++            {zipping ? '⏳ กำลังแพ็ก ZIP...' : '📦 เก็บยกกล่อง (ZIP)'}
++          </button>
++        </div>
++      )}
++
++      <div className="space-y-3">
++        {visible.map((item) => (
++          <LootCard key={item.id} item={item} />
++        ))}
++      </div>
++
++      {hiddenCount > 0 && (
++        <p className="text-xs text-[#a7b1c1] text-center">
++          และอีก {hiddenCount} ไฟล์ — ดาวน์โหลดทั้งหมดได้ในไฟล์ ZIP
++        </p>
++      )}
++    </section>
++  );
++}
+diff --git a/components/ui/ForgeSummary.tsx b/components/ui/ForgeSummary.tsx
+new file mode 100644
+index 0000000..4bd9894
+--- /dev/null
++++ b/components/ui/ForgeSummary.tsx
+@@ -0,0 +1,132 @@
++'use client';
++
++import React from 'react';
++import type { ForgedLootItem } from '@/components/ui/LootCard';
++import { calculateSavedPercent, formatBytes } from '@/lib/formatBytes';
++import { getRarity } from '@/lib/gameLogic';
++import { useCountUp } from '@/components/game/useCountUp';
++
++interface ForgeSummaryProps {
++  items: ForgedLootItem[];
++  /** Use these totals instead of adding up the items (for tools that split one file). */
++  inputBytes?: number;
++  outputBytes?: number;
++  /** Do not talk about size savings (merge, split, convert...). */
++  neutral?: boolean;
++  unitLabel?: string;
++}
++
++const SEGMENTS = 20;
++
++/** The big result banner, for example: "ลดน้ำหนักได้ 500 MB (81%)!" */
++export function ForgeSummary({
++  items,
++  inputBytes,
++  outputBytes,
++  neutral = false,
++  unitLabel = 'ไอเทม',
++}: ForgeSummaryProps) {
++  const totalIn = inputBytes ?? items.reduce((sum, i) => sum + i.originalSize, 0);
++  const totalOut = outputBytes ?? items.reduce((sum, i) => sum + i.outputSize, 0);
++  const savedBytes = Math.max(0, totalIn - totalOut);
++  const savedPercent = calculateSavedPercent(totalIn, totalOut);
++  const reduced = !neutral && totalIn > 0 && savedBytes > 0 && savedPercent >= 1;
++
++  // Numbers count up when the banner appears (hooks must run before any return).
++  const bytesShown = useCountUp(reduced ? savedBytes : 0);
++  const percentShown = useCountUp(reduced ? savedPercent : 0);
++
++  if (items.length === 0) return null;
++
++  const rarity = reduced ? getRarity(savedPercent) : null;
++  const color = rarity ? rarity.color : '#ffd780';
++  const label = rarity ? `${rarity.label} FORGE` : 'FORGE COMPLETE';
++
++  const finalHeadline = reduced
++    ? `ลดน้ำหนักได้ ${formatBytes(savedBytes)} (${savedPercent}%)!`
++    : `หลอมสำเร็จ ${items.length} ${unitLabel}!`;
++
++  const afterSegments = Math.min(
++    SEGMENTS,
++    Math.max(1, Math.round((totalOut / Math.max(1, totalIn)) * SEGMENTS))
++  );
++
++  return (
++    <div
++      className="rpg-window pf-summary p-5 sm:p-6 space-y-4"
++      style={{ '--rarity': color, borderColor: color } as React.CSSProperties}
++    >
++      <div className="flex flex-wrap items-center justify-between gap-2">
++        <span
++          className="font-pixel text-[10px] px-2.5 py-1 text-[#1d1f29]"
++          style={{ backgroundColor: color }}
++        >
++          🏆 {label}
++        </span>
++        <span className="font-pixel text-[9px] text-[#a7b1c1]">
++          {items.length} {items.length === 1 ? 'ITEM' : 'ITEMS'}
++        </span>
++      </div>
++
++      <div>
++        <span className="sr-only">{finalHeadline}</span>
++        <p className="text-2xl sm:text-3xl font-bold text-white leading-snug" aria-hidden="true">
++          {reduced ? (
++            <>
++              ลดน้ำหนักได้{' '}
++              <span style={{ color }}>
++                {formatBytes(bytesShown)} ({percentShown}%)
++              </span>
++              !
++            </>
++          ) : (
++            finalHeadline
++          )}
++        </p>
++        <p className="text-xs sm:text-sm text-[#a7b1c1] mt-2">
++          {totalIn > 0 ? (
++            <>
++              ก่อน <strong className="text-white">{formatBytes(totalIn)}</strong> → หลัง{' '}
++              <strong style={{ color }}>{formatBytes(totalOut)}</strong>
++              {!reduced && totalOut > totalIn && ' (ไฟล์ใหม่ใหญ่ขึ้นเล็กน้อยตามธรรมชาติของงานนี้)'}
++            </>
++          ) : (
++            <>
++              ขนาดรวม <strong style={{ color }}>{formatBytes(totalOut)}</strong>
++            </>
++          )}
++        </p>
++      </div>
++
++      {reduced && (
++        <div className="space-y-1.5" aria-hidden="true">
++          <div className="flex items-center gap-3">
++            <span className="font-pixel text-[8px] text-[#a7b1c1] w-12 shrink-0">BEFORE</span>
++            <div className="pf-summary-bar">
++              {Array.from({ length: SEGMENTS }).map((_, i) => (
++                <div key={i} style={{ backgroundColor: '#4f526b' }} />
++              ))}
++            </div>
++          </div>
++          <div className="flex items-center gap-3">
++            <span className="font-pixel text-[8px] w-12 shrink-0" style={{ color }}>
++              AFTER
++            </span>
++            <div className="pf-summary-bar">
++              {Array.from({ length: SEGMENTS }).map((_, i) => (
++                <div
++                  key={i}
++                  className={i < afterSegments ? 'pf-seg-in' : ''}
++                  style={{
++                    backgroundColor: i < afterSegments ? color : 'transparent',
++                    animationDelay: `${i * 35}ms`,
++                  }}
++                />
++              ))}
++            </div>
++          </div>
++        </div>
++      )}
++    </div>
++  );
++}
+diff --git a/components/ui/LootCard.tsx b/components/ui/LootCard.tsx
+index 1bcb14d..ff9da29 100644
+--- a/components/ui/LootCard.tsx
++++ b/components/ui/LootCard.tsx
+@@ -28,12 +28,47 @@ export interface ForgedLootItem {
+   previewUrl?: string;
+   width?: number;
+   height?: number;
++  /** Short extra line, for example "หน้า 1-3" or "ล้างพิกัด GPS แล้ว". */
++  note?: string;
+ }
+ 
+ interface LootCardProps {
+   item: ForgedLootItem;
+ }
+ 
++const PREVIEW_BOX =
++  'w-16 h-16 bg-[#111218] border-2 border-[#36384a] object-cover flex items-center justify-center text-2xl';
++
++function renderPreview(item: ForgedLootItem, color: string) {
++  const type = item.blob.type;
++
++  if (item.previewUrl && type.startsWith('image/')) {
++    return (
++      <img src={item.previewUrl} alt={item.outputName} className={PREVIEW_BOX} style={{ borderColor: color }} />
++    );
++  }
++  if (item.previewUrl && type.startsWith('video/')) {
++    return (
++      <video
++        src={`${item.previewUrl}#t=0.1`}
++        muted
++        playsInline
++        preload="metadata"
++        aria-label={item.outputName}
++        className={PREVIEW_BOX}
++        style={{ borderColor: color }}
++      />
++    );
++  }
++
++  const icon = type.startsWith('audio/') ? '🎵' : type === 'application/pdf' ? '📄' : '✨';
++  return (
++    <div className={PREVIEW_BOX} style={{ borderColor: color }} aria-hidden="true">
++      {icon}
++    </div>
++  );
++}
++
+ export function LootCard({ item }: LootCardProps) {
+   const { playClick } = useSound();
+   const { awardForge } = useGame();
+@@ -81,21 +116,7 @@ export function LootCard({ item }: LootCardProps) {
+                 }
+               />
+             ))}
+-          {item.previewUrl ? (
+-            <img
+-              src={item.previewUrl}
+-              alt={item.outputName}
+-              className="w-16 h-16 object-cover bg-[#111218] border-2 border-[#36384a]"
+-              style={{ borderColor: rarity.color }}
+-            />
+-          ) : (
+-            <div
+-              className="w-16 h-16 bg-[#111218] border-2 border-[#36384a] flex items-center justify-center text-2xl"
+-              style={{ borderColor: rarity.color }}
+-            >
+-              ✨
+-            </div>
+-          )}
++          {renderPreview(item, rarity.color)}
+         </div>
+ 
+         <div className="min-w-0 flex-1">
+@@ -112,7 +133,7 @@ export function LootCard({ item }: LootCardProps) {
+               </span>
+             ) : (
+               <span className="font-pixel text-[9px] px-2 py-0.5 bg-[#7ee4e3] text-[#1d1f29]">
+-                OPTIMIZED
++                {item.originalSize > 0 ? 'FORGED' : 'NEW ITEM'}
+               </span>
+             )}
+           </div>
+@@ -122,8 +143,12 @@ export function LootCard({ item }: LootCardProps) {
+           </p>
+ 
+           <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-[#a7b1c1]">
+-            <span className="line-through">{formatBytes(item.originalSize)}</span>
+-            <span className="text-[#ffd780]">➔</span>
++            {item.originalSize > 0 && (
++              <>
++                <span className="line-through">{formatBytes(item.originalSize)}</span>
++                <span className="text-[#ffd780]">➔</span>
++              </>
++            )}
+             <span className="text-[#99ff88] font-bold">{formatBytes(item.outputSize)}</span>
+             {item.width && item.height && (
+               <span className="text-[#a7b1c1]">
+@@ -131,6 +156,7 @@ export function LootCard({ item }: LootCardProps) {
+               </span>
+             )}
+           </div>
++          {item.note && <p className="text-xs text-[#7ee4e3] mt-1">{item.note}</p>}
+         </div>
+       </div>
+ 
+diff --git a/components/ui/ToolHeader.tsx b/components/ui/ToolHeader.tsx
+new file mode 100644
+index 0000000..c686998
+--- /dev/null
++++ b/components/ui/ToolHeader.tsx
+@@ -0,0 +1,47 @@
++import React from 'react';
++import { CATEGORY_META, ToolCategory } from '@/lib/toolsRegistry';
++
++interface ToolHeaderProps {
++  category: ToolCategory;
++  titleTh: string;
++  titleEn: string;
++  description: string;
++  /** Small badge on the right, for example "100% CLIENT-SIDE". */
++  badge?: string;
++  badgeColor?: string;
++}
++
++export function ToolHeader({
++  category,
++  titleTh,
++  titleEn,
++  description,
++  badge = '100% CLIENT-SIDE',
++  badgeColor = '#99ff88',
++}: ToolHeaderProps) {
++  const meta = CATEGORY_META[category];
++
++  return (
++    <div className="rpg-panel p-5 sm:p-6">
++      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
++        <span
++          className="font-pixel text-[10px] px-2.5 py-1 text-[#1d1f29]"
++          style={{ backgroundColor: meta.color }}
++        >
++          {meta.nameEn}
++        </span>
++        <span
++          className="font-pixel text-[10px] px-2.5 py-1 text-[#1d1f29]"
++          style={{ backgroundColor: badgeColor }}
++        >
++          {badge}
++        </span>
++      </div>
++      <h1 className="text-xl sm:text-2xl font-bold text-white mt-2">
++        {meta.icon} {titleTh}{' '}
++        <span className="font-pixel text-xs text-[#a7b1c1] ml-1">({titleEn})</span>
++      </h1>
++      <p className="text-sm text-[#a7b1c1] mt-1">{description}</p>
++    </div>
++  );
++}
+diff --git a/components/ui/ToolNotice.tsx b/components/ui/ToolNotice.tsx
+new file mode 100644
+index 0000000..17769cb
+--- /dev/null
++++ b/components/ui/ToolNotice.tsx
+@@ -0,0 +1,21 @@
++import React from 'react';
++
++interface ToolNoticeProps {
++  tone?: 'warn' | 'info';
++  children: React.ReactNode;
++}
++
++export function ToolNotice({ tone = 'warn', children }: ToolNoticeProps) {
++  const isWarn = tone === 'warn';
++  return (
++    <div
++      role={isWarn ? 'alert' : 'note'}
++      className={`rpg-panel p-4 text-xs sm:text-sm ${
++        isWarn ? 'border-[#ffd780] text-[#ffd780]' : 'border-[#7ee4e3] text-[#7ee4e3]'
++      }`}
++    >
++      {isWarn ? '⚠️ ' : '🛡️ '}
++      {children}
++    </div>
++  );
++}
+diff --git a/lib/exifGps.ts b/lib/exifGps.ts
+new file mode 100644
+index 0000000..3e559a4
+--- /dev/null
++++ b/lib/exifGps.ts
+@@ -0,0 +1,45 @@
++// Tiny EXIF reader. It only answers one question: does this JPEG hold GPS data?
++// (IFD0 tag 0x8825 is the pointer to the GPS block.)
++
++export async function hasExifGps(file: File): Promise<boolean> {
++  if (file.type !== 'image/jpeg') return false;
++
++  try {
++    const buffer = await file.slice(0, 256 * 1024).arrayBuffer();
++    const view = new DataView(buffer);
++    if (view.byteLength < 4 || view.getUint16(0) !== 0xffd8) return false;
++
++    let offset = 2;
++    while (offset + 4 < view.byteLength) {
++      if (view.getUint8(offset) !== 0xff) return false;
++      const marker = view.getUint8(offset + 1);
++      const length = view.getUint16(offset + 2);
++
++      // APP1 segment that starts with "Exif\0\0"
++      if (marker === 0xe1 && view.getUint32(offset + 4) === 0x45786966) {
++        return ifd0HasGps(view, offset + 10);
++      }
++      if (marker === 0xda) return false; // start of image data
++      offset += 2 + length;
++    }
++  } catch {
++    // damaged file: treat as "no GPS"
++  }
++  return false;
++}
++
++function ifd0HasGps(view: DataView, tiffStart: number): boolean {
++  const byteOrder = view.getUint16(tiffStart);
++  const little = byteOrder === 0x4949;
++  if (!little && byteOrder !== 0x4d4d) return false;
++
++  const ifdOffset = view.getUint32(tiffStart + 4, little);
++  const entryCount = view.getUint16(tiffStart + ifdOffset, little);
++
++  for (let i = 0; i < entryCount; i++) {
++    const entry = tiffStart + ifdOffset + 2 + i * 12;
++    if (entry + 12 > view.byteLength) return false;
++    if (view.getUint16(entry, little) === 0x8825) return true;
++  }
++  return false;
++}
+diff --git a/lib/ffmpegLoader.ts b/lib/ffmpegLoader.ts
+new file mode 100644
+index 0000000..35c3abc
+--- /dev/null
++++ b/lib/ffmpegLoader.ts
+@@ -0,0 +1,95 @@
++'use client';
++
++import { FFmpeg } from '@ffmpeg/ffmpeg';
++import { toBlobURL } from '@ffmpeg/util';
++
++// The engine is copied to /public/ffmpeg by scripts/copy-ffmpeg-core.mjs.
++// If the engine copy is missing, we fall back to a CDN (the worker must still be local).
++const ENGINE_SOURCES = [
++  '/ffmpeg',
++  'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm',
++];
++
++let instance: FFmpeg | null = null;
++let loading: Promise<FFmpeg> | null = null;
++let progressHandler: ((ratio: number) => void) | null = null;
++let logLines: string[] = [];
++
++/** Tell the loader who wants progress updates (0 to 1). Pass null to stop. */
++export function setFfmpegProgressHandler(handler: ((ratio: number) => void) | null) {
++  progressHandler = handler;
++}
++
++/** The last lines FFmpeg printed. Useful to explain an error to the user. */
++export function getFfmpegLog(): string {
++  return logLines.join('\n');
++}
++
++export function clearFfmpegLog() {
++  logLines = [];
++}
++
++// The worker must be a real URL on this site. (A path like "/ffmpeg/worker.js" would be
++// turned into a file:// address by the bundler, so we build the full address ourselves.)
++function workerUrl(): string {
++  return new URL('/ffmpeg/worker.js', window.location.origin).href;
++}
++
++async function loadEngine(ffmpeg: FFmpeg, onStatus?: (text: string) => void) {
++  let lastError: unknown = null;
++
++  for (const base of ENGINE_SOURCES) {
++    try {
++      onStatus?.('กำลังปลุกเอนจิน FFmpeg ในเบราว์เซอร์...');
++      const coreURL = await toBlobURL(`${base}/ffmpeg-core.js`, 'text/javascript');
++      const wasmURL = await toBlobURL(`${base}/ffmpeg-core.wasm`, 'application/wasm');
++      await ffmpeg.load({ classWorkerURL: workerUrl(), coreURL, wasmURL });
++      return;
++    } catch (err) {
++      console.warn(`[ffmpeg] could not load the engine from ${base}`, err);
++      lastError = err;
++    }
++  }
++  throw lastError ?? new Error('Cannot load FFmpeg engine');
++}
++
++/** One shared FFmpeg for the whole site. The engine downloads only once. */
++export function getFfmpeg(onStatus?: (text: string) => void): Promise<FFmpeg> {
++  if (instance?.loaded) return Promise.resolve(instance);
++  if (loading) return loading;
++
++  loading = (async () => {
++    const ffmpeg = new FFmpeg();
++
++    ffmpeg.on('progress', ({ progress }) => {
++      if (!progressHandler || !Number.isFinite(progress)) return;
++      progressHandler(Math.max(0, Math.min(1, progress)));
++    });
++    ffmpeg.on('log', ({ message }) => {
++      logLines.push(message);
++      if (logLines.length > 40) logLines.shift();
++    });
++
++    await loadEngine(ffmpeg, onStatus);
++    instance = ffmpeg;
++    return ffmpeg;
++  })();
++
++  // If loading fails, allow a new try next time.
++  loading.catch(() => {
++    loading = null;
++  });
++
++  return loading;
++}
++
++/** Use after a failed command: the next call to getFfmpeg starts a clean engine. */
++export function resetFfmpeg() {
++  try {
++    instance?.terminate();
++  } catch {
++    // already stopped
++  }
++  instance = null;
++  loading = null;
++}
+diff --git a/lib/imageForge.ts b/lib/imageForge.ts
+new file mode 100644
+index 0000000..ad31b38
+--- /dev/null
++++ b/lib/imageForge.ts
+@@ -0,0 +1,129 @@
++export type OutputMime = 'image/jpeg' | 'image/png' | 'image/webp';
++
++export const MIME_EXT: Record<OutputMime, string> = {
++  'image/jpeg': 'jpg',
++  'image/png': 'png',
++  'image/webp': 'webp',
++};
++
++export const MIME_LABEL: Record<OutputMime, string> = {
++  'image/jpeg': 'JPG',
++  'image/png': 'PNG',
++  'image/webp': 'WebP',
++};
++
++const MAX_SIDE = 16384; // most browsers cannot make a canvas bigger than this
++
++export class ForgeImageError extends Error {}
++
++export function baseName(fileName: string): string {
++  return fileName.replace(/\.[^/.]+$/, '');
++}
++
++export function fileExt(fileName: string): string {
++  const match = fileName.toLowerCase().match(/\.([a-z0-9]+)$/);
++  return match ? match[1] : '';
++}
++
++/** The output format that matches the input file. Unknown formats become PNG. */
++export function sameFormatMime(file: File): OutputMime {
++  if (file.type === 'image/jpeg') return 'image/jpeg';
++  if (file.type === 'image/webp') return 'image/webp';
++  return 'image/png';
++}
++
++export function loadImage(file: File): Promise<{ img: HTMLImageElement; release: () => void }> {
++  return new Promise((resolve, reject) => {
++    const url = URL.createObjectURL(file);
++    const img = new Image();
++    img.onload = () => resolve({ img, release: () => URL.revokeObjectURL(url) });
++    img.onerror = () => {
++      URL.revokeObjectURL(url);
++      reject(new ForgeImageError(`เบราว์เซอร์เปิดไฟล์ "${file.name}" ไม่ได้ (อาจเป็นไฟล์เสียหรือฟอร์แมตที่ไม่รองรับ เช่น HEIC)`));
++    };
++    img.src = url;
++  });
++}
++
++function canvasToBlob(canvas: HTMLCanvasElement, mime: OutputMime, quality: number): Promise<Blob> {
++  return new Promise((resolve, reject) => {
++    canvas.toBlob(
++      (blob) => {
++        if (!blob) {
++          reject(new ForgeImageError('สร้างไฟล์ภาพไม่สำเร็จ (ภาพอาจใหญ่เกินกว่าที่เบราว์เซอร์รองรับ)'));
++          return;
++        }
++        // Some browsers (for example Safari) cannot write WebP and quietly return PNG.
++        if (blob.type !== mime) {
++          reject(
++            new ForgeImageError(
++              `เบราว์เซอร์นี้สร้างไฟล์ ${MIME_LABEL[mime]} ไม่ได้ กรุณาเลือกฟอร์แมตอื่น`
++            )
++          );
++          return;
++        }
++        resolve(blob);
++      },
++      mime,
++      quality
++    );
++  });
++}
++
++export interface ForgeImageResult {
++  blob: Blob;
++  width: number;
++  height: number;
++  sourceWidth: number;
++  sourceHeight: number;
++}
++
++/**
++ * Draws the image on a fresh canvas and saves it. Drawing on a new canvas
++ * drops all metadata (EXIF, GPS, camera info), so the new file is clean.
++ */
++export async function forgeImage(
++  file: File,
++  options: {
++    mime: OutputMime;
++    quality: number; // 0 to 1, used for JPG and WebP
++    resolveSize?: (sourceWidth: number, sourceHeight: number) => { width: number; height: number };
++  }
++): Promise<ForgeImageResult> {
++  const { img, release } = await loadImage(file);
++
++  try {
++    const sourceWidth = img.naturalWidth || img.width;
++    const sourceHeight = img.naturalHeight || img.height;
++    const target = options.resolveSize
++      ? options.resolveSize(sourceWidth, sourceHeight)
++      : { width: sourceWidth, height: sourceHeight };
++
++    const width = Math.max(1, Math.round(target.width));
++    const height = Math.max(1, Math.round(target.height));
++
++    if (width > MAX_SIDE || height > MAX_SIDE) {
++      throw new ForgeImageError(`ขนาดผลลัพธ์ ${width}×${height}px ใหญ่เกินไป (สูงสุด ${MAX_SIDE}px ต่อด้าน)`);
++    }
++
++    const canvas = document.createElement('canvas');
++    canvas.width = width;
++    canvas.height = height;
++    const ctx = canvas.getContext('2d');
++    if (!ctx) throw new ForgeImageError('เบราว์เซอร์ไม่รองรับ Canvas');
++
++    // JPG has no transparency, so paint white first (otherwise it turns black).
++    if (options.mime === 'image/jpeg') {
++      ctx.fillStyle = '#ffffff';
++      ctx.fillRect(0, 0, width, height);
++    }
++    ctx.imageSmoothingEnabled = true;
++    ctx.imageSmoothingQuality = 'high';
++    ctx.drawImage(img, 0, 0, width, height);
++
++    const blob = await canvasToBlob(canvas, options.mime, options.quality);
++    return { blob, width, height, sourceWidth, sourceHeight };
++  } finally {
++    release();
++  }
++}
+diff --git a/lib/pdfRanges.ts b/lib/pdfRanges.ts
+new file mode 100644
+index 0000000..38bea5f
+--- /dev/null
++++ b/lib/pdfRanges.ts
+@@ -0,0 +1,49 @@
++/**
++ * Reads page ranges like "1-3, 5, 8-10" into lists of page numbers (1-based).
++ * Returns an error message in Thai when the text is not valid.
++ */
++export interface ParsedRanges {
++  ranges: number[][]; // empty when there is an error
++  error: string | null;
++}
++
++export function parsePageRanges(text: string, pageCount: number): ParsedRanges {
++  const tokens = text
++    .split(/[,\s]+/)
++    .map((t) => t.trim())
++    .filter(Boolean);
++
++  if (tokens.length === 0) {
++    return { ranges: [], error: 'กรุณาระบุหน้าที่ต้องการ เช่น 1-3, 5, 8-10' };
++  }
++
++  const ranges: number[][] = [];
++
++  for (const token of tokens) {
++    const match = token.match(/^(\d+)(?:-(\d+))?$/);
++    if (!match) {
++      return { ranges: [], error: `อ่านค่า "${token}" ไม่ได้ ใช้รูปแบบ 1-3 หรือ 5 และคั่นด้วยจุลภาค` };
++    }
++
++    const from = Number(match[1]);
++    const to = match[2] ? Number(match[2]) : from;
++
++    if (from < 1 || to < 1 || from > pageCount || to > pageCount) {
++      return { ranges: [], error: `หน้า "${token}" อยู่นอกช่วง 1-${pageCount} (เอกสารมี ${pageCount} หน้า)` };
++    }
++    if (from > to) {
++      return { ranges: [], error: `ช่วง "${token}" เรียงผิด หน้าเริ่มต้องน้อยกว่าหน้าสุดท้าย` };
++    }
++
++    const pages: number[] = [];
++    for (let p = from; p <= to; p++) pages.push(p);
++    ranges.push(pages);
++  }
++
++  return { ranges, error: null };
++}
++
++export function rangeLabel(pages: number[]): string {
++  if (pages.length === 1) return String(pages[0]);
++  return `${pages[0]}-${pages[pages.length - 1]}`;
++}
+diff --git a/lib/toolsRegistry.ts b/lib/toolsRegistry.ts
+index 81a7dbf..c2d0524 100644
+--- a/lib/toolsRegistry.ts
++++ b/lib/toolsRegistry.ts
+@@ -60,9 +60,9 @@ export const TOOLS_LIST: ToolItem[] = [
+     titleEn: 'CONVERT IMAGE',
+     description: 'หลอมเปลี่ยนนามสกุลไฟล์ภาพข้ามไปมาระหว่าง JPG, PNG และ WebP ทันที',
+     category: 'image',
+-    status: 'READY',
++    status: 'ACTIVE',
+     acceptTypes: 'JPG, PNG, WebP',
+-    badgeText: 'READY TO FORGE',
++    badgeText: '100% READY',
+   },
+   {
+     id: 'image-resize',
+@@ -71,9 +71,9 @@ export const TOOLS_LIST: ToolItem[] = [
+     titleEn: 'RESIZE & STRIP EXIF',
+     description: 'ปรับความกว้าง-ความสูงตามต้องการ พร้อมล้างข้อมูลพิกัด GPS ออกจากภาพ',
+     category: 'image',
+-    status: 'READY',
++    status: 'ACTIVE',
+     acceptTypes: 'JPG, PNG, WebP',
+-    badgeText: 'READY TO FORGE',
++    badgeText: '100% READY',
+   },
+   {
+     id: 'pdf-merge',
+@@ -82,9 +82,9 @@ export const TOOLS_LIST: ToolItem[] = [
+     titleEn: 'MERGE PDF',
+     description: 'ผสานคัมภีร์ PDF หลายฉบับเข้าเป็นเล่มเดียวกันอย่างรวดเร็ว',
+     category: 'pdf',
+-    status: 'READY',
++    status: 'ACTIVE',
+     acceptTypes: 'PDF',
+-    badgeText: 'READY TO FORGE',
++    badgeText: '100% READY',
+   },
+   {
+     id: 'pdf-split',
+@@ -93,9 +93,9 @@ export const TOOLS_LIST: ToolItem[] = [
+     titleEn: 'SPLIT PDF',
+     description: 'ดึงเฉพาะหน้าที่ต้องการออกจากเอกสาร PDF ต้นฉบับออกมาเป็นไฟล์ใหม่',
+     category: 'pdf',
+-    status: 'READY',
++    status: 'ACTIVE',
+     acceptTypes: 'PDF',
+-    badgeText: 'READY TO FORGE',
++    badgeText: '100% READY',
+   },
+   {
+     id: 'pdf-img-to-pdf',
+@@ -104,9 +104,9 @@ export const TOOLS_LIST: ToolItem[] = [
+     titleEn: 'IMAGES TO PDF',
+     description: 'รวบรวมรูปภาพหลายใบเข้าเล่มเป็นเอกสาร PDF ไฟล์เดียวพร้อมส่ง',
+     category: 'pdf',
+-    status: 'READY',
++    status: 'ACTIVE',
+     acceptTypes: 'JPG, PNG, WebP',
+-    badgeText: 'READY TO FORGE',
++    badgeText: '100% READY',
+   },
+   {
+     id: 'video-trim',
+@@ -115,9 +115,9 @@ export const TOOLS_LIST: ToolItem[] = [
+     titleEn: 'TRIM VIDEO',
+     description: 'ตัดเลือกเฉพาะช่วงเวลาไฮไลต์ของวิดีโอในเบราว์เซอร์แบบไม่เสียคุณภาพ',
+     category: 'video',
+-    status: 'READY',
++    status: 'ACTIVE',
+     acceptTypes: 'MP4, WebM, MOV',
+-    badgeText: 'READY TO FORGE',
++    badgeText: '100% READY',
+   },
+   {
+     id: 'video-convert',
+@@ -126,9 +126,9 @@ export const TOOLS_LIST: ToolItem[] = [
+     titleEn: 'VIDEO TO MP3 / GIF',
+     description: 'สกัดเฉพาะไฟล์เสียง MP3 หรือหลอมคลิปสั้นเป็นภาพเคลื่อนไหว GIF',
+     category: 'video',
+-    status: 'READY',
++    status: 'ACTIVE',
+     acceptTypes: 'MP4, WebM',
+-    badgeText: 'READY TO FORGE',
++    badgeText: '100% READY',
+   },
+   {
+     id: 'pdf-compress',
+diff --git a/package-lock.json b/package-lock.json
+index 5883f33..cfd17c8 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -8,6 +8,7 @@
+       "name": "pixelforgeth",
+       "version": "1.0.0",
+       "dependencies": {
++        "@ffmpeg/core": "0.12.10",
+         "@ffmpeg/ffmpeg": "^0.12.15",
+         "@ffmpeg/util": "^0.12.2",
+         "jszip": "^3.10.1",
+@@ -50,6 +51,15 @@
+         "tslib": "^2.4.0"
+       }
+     },
++    "node_modules/@ffmpeg/core": {
++      "version": "0.12.10",
++      "resolved": "https://registry.npmjs.org/@ffmpeg/core/-/core-0.12.10.tgz",
++      "integrity": "sha512-dzNplnn2Nxle2c2i2rrDhqcB19q9cglCkWnoMTDN9Q9l3PvdjZWd1HfSPjCNWc/p8Q3CT+Es9fWOR0UhAeYQZA==",
++      "license": "GPL-2.0-or-later",
++      "engines": {
++        "node": ">=16.x"
++      }
++    },
+     "node_modules/@ffmpeg/ffmpeg": {
+       "version": "0.12.15",
+       "resolved": "https://registry.npmjs.org/@ffmpeg/ffmpeg/-/ffmpeg-0.12.15.tgz",
+diff --git a/package.json b/package.json
+index fe17557..6c1d5e4 100644
+--- a/package.json
++++ b/package.json
+@@ -3,12 +3,16 @@
+   "version": "1.0.0",
+   "private": true,
+   "scripts": {
++    "postinstall": "node scripts/copy-ffmpeg-core.mjs",
++    "predev": "node scripts/copy-ffmpeg-core.mjs",
+     "dev": "next dev",
++    "prebuild": "node scripts/copy-ffmpeg-core.mjs",
+     "build": "next build",
+     "start": "next start",
+     "lint": "next lint"
+   },
+   "dependencies": {
++    "@ffmpeg/core": "0.12.10",
+     "@ffmpeg/ffmpeg": "^0.12.15",
+     "@ffmpeg/util": "^0.12.2",
+     "jszip": "^3.10.1",
+diff --git a/scripts/copy-ffmpeg-core.mjs b/scripts/copy-ffmpeg-core.mjs
+new file mode 100644
+index 0000000..b9b5533
+--- /dev/null
++++ b/scripts/copy-ffmpeg-core.mjs
+@@ -0,0 +1,22 @@
++// Copies the FFmpeg engine (JS + WASM) and its small worker files into /public/ffmpeg.
++// - The video tools then run from your own site (no third-party CDN needed).
++// - The worker is served as a plain static file. If webpack bundled it, the
++//   engine could not be loaded inside Next.js ("Cannot find module blob:...").
++import { cpSync, existsSync, mkdirSync } from 'node:fs';
++
++const SRC = 'node_modules/@ffmpeg/core/dist/esm';
++const DEST = 'public/ffmpeg';
++const CORE_FILES = ['ffmpeg-core.js', 'ffmpeg-core.wasm'];
++
++const WORKER_SRC = 'node_modules/@ffmpeg/ffmpeg/dist/esm';
++const WORKER_FILES = ['worker.js', 'const.js', 'errors.js'];
++
++if (!existsSync(SRC) || !existsSync(WORKER_SRC)) {
++  console.warn('[copy-ffmpeg-core] @ffmpeg packages are not installed yet, skipping.');
++  process.exit(0);
++}
++
++mkdirSync(DEST, { recursive: true });
++for (const file of CORE_FILES) cpSync(`${SRC}/${file}`, `${DEST}/${file}`);
++for (const file of WORKER_FILES) cpSync(`${WORKER_SRC}/${file}`, `${DEST}/${file}`);
++console.log(`[copy-ffmpeg-core] copied engine + worker -> ${DEST}`);
