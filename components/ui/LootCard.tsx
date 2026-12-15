@@ -28,10 +28,45 @@ export interface ForgedLootItem {
   previewUrl?: string;
   width?: number;
   height?: number;
+  /** Short extra line, for example "หน้า 1-3" or "ล้างพิกัด GPS แล้ว". */
+  note?: string;
 }
 
 interface LootCardProps {
   item: ForgedLootItem;
+}
+
+const PREVIEW_BOX =
+  'w-16 h-16 bg-[#111218] border-2 border-[#36384a] object-cover flex items-center justify-center text-2xl';
+
+function renderPreview(item: ForgedLootItem, color: string) {
+  const type = item.blob.type;
+
+  if (item.previewUrl && type.startsWith('image/')) {
+    return (
+      <img src={item.previewUrl} alt={item.outputName} className={PREVIEW_BOX} style={{ borderColor: color }} />
+    );
+  }
+  if (item.previewUrl && type.startsWith('video/')) {
+    return (
+      <video
+        src={`${item.previewUrl}#t=0.1`}
+        muted
+        playsInline
+        preload="metadata"
+        aria-label={item.outputName}
+        className={PREVIEW_BOX}
+        style={{ borderColor: color }}
+      />
+    );
+  }
+
+  const icon = type.startsWith('audio/') ? '🎵' : type === 'application/pdf' ? '📄' : '✨';
+  return (
+    <div className={PREVIEW_BOX} style={{ borderColor: color }} aria-hidden="true">
+      {icon}
+    </div>
+  );
 }
 
 export function LootCard({ item }: LootCardProps) {
@@ -81,21 +116,7 @@ export function LootCard({ item }: LootCardProps) {
                 }
               />
             ))}
-          {item.previewUrl ? (
-            <img
-              src={item.previewUrl}
-              alt={item.outputName}
-              className="w-16 h-16 object-cover bg-[#111218] border-2 border-[#36384a]"
-              style={{ borderColor: rarity.color }}
-            />
-          ) : (
-            <div
-              className="w-16 h-16 bg-[#111218] border-2 border-[#36384a] flex items-center justify-center text-2xl"
-              style={{ borderColor: rarity.color }}
-            >
-              ✨
-            </div>
-          )}
+          {renderPreview(item, rarity.color)}
         </div>
 
         <div className="min-w-0 flex-1">
@@ -112,7 +133,7 @@ export function LootCard({ item }: LootCardProps) {
               </span>
             ) : (
               <span className="font-pixel text-[9px] px-2 py-0.5 bg-[#7ee4e3] text-[#1d1f29]">
-                OPTIMIZED
+                {item.originalSize > 0 ? 'FORGED' : 'NEW ITEM'}
               </span>
             )}
           </div>
@@ -122,8 +143,12 @@ export function LootCard({ item }: LootCardProps) {
           </p>
 
           <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-[#a7b1c1]">
-            <span className="line-through">{formatBytes(item.originalSize)}</span>
-            <span className="text-[#ffd780]">➔</span>
+            {item.originalSize > 0 && (
+              <>
+                <span className="line-through">{formatBytes(item.originalSize)}</span>
+                <span className="text-[#ffd780]">➔</span>
+              </>
+            )}
             <span className="text-[#99ff88] font-bold">{formatBytes(item.outputSize)}</span>
             {item.width && item.height && (
               <span className="text-[#a7b1c1]">
@@ -131,6 +156,7 @@ export function LootCard({ item }: LootCardProps) {
               </span>
             )}
           </div>
+          {item.note && <p className="text-xs text-[#7ee4e3] mt-1">{item.note}</p>}
         </div>
       </div>
 

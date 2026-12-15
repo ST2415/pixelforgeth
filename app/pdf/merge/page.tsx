@@ -4,7 +4,8 @@ import React, { useState } from 'react';
 import { PDFDocument } from 'pdf-lib';
 import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
-import { LootCard, ForgedLootItem } from '@/components/ui/LootCard';
+import { ForgedLootItem } from '@/components/ui/LootCard';
+import { ForgeResults } from '@/components/ui/ForgeResults';
 import { useSound } from '@/components/context/SoundContext';
 
 export default function MergePdfPage() {
@@ -144,7 +145,7 @@ export default function MergePdfPage() {
 
       {isCrafting && <PixelProgressBar progress={progress} />}
 
-      {lootItem && !isCrafting && <LootCard item={lootItem} />}
+      {lootItem && !isCrafting && <ForgeResults items={[lootItem]} neutral unitLabel="ไฟล์" />}
     </div>
   );
 }

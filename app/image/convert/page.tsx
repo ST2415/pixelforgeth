@@ -1,20 +1,11 @@
 import type { Metadata } from 'next';
-import { ReadyToForgePlaceholder } from '@/components/ui/ReadyToForgePlaceholder';
+import { ImageConvertWorkspace } from '@/components/tools/ImageConvertWorkspace';
 
 export const metadata: Metadata = {
-  title: 'แปลงนามสกุลรูปภาพ (Convert Image) JPG, PNG, WebP ออนไลน์',
-  description: 'แปลงไฟล์รูปภาพข้ามไปมาระหว่าง JPG, PNG และ WebP บนเบราว์เซอร์ 100% ปลอดภัย รวดเร็ว',
+  title: 'แปลงนามสกุลรูปภาพ JPG PNG WebP ออนไลน์ 100% Client-Side',
+  description: 'แปลงไฟล์รูปภาพระหว่าง JPG, PNG และ WebP ทีละหลายไฟล์ในเบราว์เซอร์ ไม่ส่งไฟล์ขึ้นเซิร์ฟเวอร์',
 };
 
 export default function ConvertImagePage() {
-  return (
-    <ReadyToForgePlaceholder
-      titleTh="แปลงนามสกุลรูปภาพ"
-      titleEn="CONVERT IMAGE"
-      description="หลอมเปลี่ยนนามสกุลไฟล์ภาพข้ามไปมาระหว่าง JPG, PNG และ WebP ได้ทันทีในเบราว์เซอร์"
-      category="image"
-      accept="image/jpeg,image/png,image/webp"
-      acceptLabel="JPG, PNG, WebP"
-    />
-  );
+  return <ImageConvertWorkspace />;
 }

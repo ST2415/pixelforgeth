@@ -978,3 +978,24 @@ html.rainbow-mode { animation: hueSpin 5s steps(10) infinite; }
 
   .pf-ambient { display: none; }
 }
+
+/* ---------- Forge summary banner ---------- */
+.pf-summary { animation: lootReveal 0.5s steps(5) backwards; }
+
+.pf-summary-bar {
+  flex: 1;
+  height: 14px;
+  display: grid;
+  grid-template-columns: repeat(20, 1fr);
+  gap: 2px;
+  padding: 2px;
+  background-color: var(--border-dark);
+  border: 1px solid var(--border-pixel);
+}
+
+.pf-seg-in { animation: segIn 0.2s steps(2) backwards; }
+
+@keyframes segIn {
+  from { opacity: 0; transform: scaleY(0.2); }
+  to { opacity: 1; transform: none; }
+}

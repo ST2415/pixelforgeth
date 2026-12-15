@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
-import { FFmpeg } from '@ffmpeg/ffmpeg';
+import React, { useState, useEffect } from 'react';
 import { fetchFile } from '@ffmpeg/util';
 import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
-import { LootCard, ForgedLootItem } from '@/components/ui/LootCard';
-import { downloadAsZip } from '@/lib/zipHelper';
+import { ForgedLootItem } from '@/components/ui/LootCard';
+import { ForgeResults } from '@/components/ui/ForgeResults';
 import { useSound } from '@/components/context/SoundContext';
+import { getFfmpeg, resetFfmpeg, setFfmpegProgressHandler } from '@/lib/ffmpegLoader';
 
 const MAX_VIDEO_BYTES = 250 * 1024 * 1024; // แนะนำไม่เกิน 250MB ป้องกัน RAM เบราว์เซอร์เต็ม
 
@@ -21,7 +21,6 @@ export function VideoCompressWorkspace() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
 
-  const ffmpegRef = useRef<FFmpeg | null>(null);
   const { playClick, playHammer, playLevelUp } = useSound();
 
   useEffect(() => {
@@ -31,24 +30,6 @@ export function VideoCompressWorkspace() {
       });
     };
   }, [lootItems]);
-
-  const ensureFfmpegLoaded = async (): Promise<FFmpeg> => {
-    if (!ffmpegRef.current) {
-      ffmpegRef.current = new FFmpeg();
-    }
-    const ffmpeg = ffmpegRef.current;
-
-    ffmpeg.on('progress', ({ progress: p }) => {
-      const clampedRatio = Math.max(0, Math.min(1, p));
-      setProgress(Math.round(clampedRatio * 100));
-    });
-
-    if (!ffmpeg.loaded) {
-      setStatusText('กำลังปลุกเอนจิน FFmpeg ในเบราว์เซอร์...');
-      await ffmpeg.load();
-    }
-    return ffmpeg;
-  };
 
   const handleFilesSelected = (incoming: File[]) => {
     setErrorMsg(null);
@@ -73,7 +54,8 @@ export function VideoCompressWorkspace() {
     setLootItems([]);
 
     try {
-      const ffmpeg = await ensureFfmpegLoaded();
+      const ffmpeg = await getFfmpeg(setStatusText);
+      setFfmpegProgressHandler((ratio) => setProgress(Math.max(2, Math.round(ratio * 100))));
       const results: ForgedLootItem[] = [];
 
       for (let i = 0; i < files.length; i++) {
@@ -105,15 +87,30 @@ export function VideoCompressWorkspace() {
         const previewUrl = URL.createObjectURL(blob);
         const baseName = file.name.replace(/\.[^/.]+$/, '');
 
-        results.push({
-          id: `${file.name}-${Date.now()}-${i}`,
-          originalName: file.name,
-          outputName: `${baseName}_compressed.mp4`,
-          originalSize: file.size,
-          outputSize: blob.size,
-          blob,
-          previewUrl,
-        });
+        if (blob.size >= file.size) {
+          // Already well compressed: hand back the original so we never make it bigger.
+          URL.revokeObjectURL(previewUrl);
+          results.push({
+            id: `${file.name}-${Date.now()}-${i}`,
+            originalName: file.name,
+            outputName: file.name,
+            originalSize: file.size,
+            outputSize: file.size,
+            blob: file,
+            previewUrl: URL.createObjectURL(file),
+            note: 'วิดีโอนี้บีบอัดมาดีอยู่แล้ว จึงคงไฟล์เดิมไว้ให้',
+          });
+        } else {
+          results.push({
+            id: `${file.name}-${Date.now()}-${i}`,
+            originalName: file.name,
+            outputName: `${baseName}_compressed.mp4`,
+            originalSize: file.size,
+            outputSize: blob.size,
+            blob,
+            previewUrl,
+          });
+        }
 
         await ffmpeg.deleteFile(inputName).catch(() => {});
         await ffmpeg.deleteFile(outputNameInternal).catch(() => {});
@@ -124,24 +121,12 @@ export function VideoCompressWorkspace() {
       playLevelUp();
     } catch (err) {
       console.error(err);
-      setErrorMsg(
-        'ไม่สามารถประมวลผลวิดีโอได้ กรุณาตรวจสอบว่าเบราว์เซอร์รองรับ SharedArrayBuffer และเปิด COOP/COEP headers ใน next.config.mjs แล้ว'
-      );
+      resetFfmpeg();
+      setErrorMsg('ย่อวิดีโอไม่สำเร็จ ลองใช้ไฟล์ที่เล็กลง หรือรีเฟรชหน้าแล้วลองใหม่อีกครั้ง');
     } finally {
+      setFfmpegProgressHandler(null);
       setIsCrafting(false);
     }
-  };
-
-  const handleDownloadAllZip = async () => {
-    if (lootItems.length === 0) return;
-    playClick();
-    await downloadAsZip(
-      lootItems.map((item) => ({
-        filename: item.outputName,
-        blob: item.blob,
-      })),
-      'pixelforgeth_compressed_videos.zip'
-    );
   };
 
   return (
@@ -248,33 +233,7 @@ export function VideoCompressWorkspace() {
 
       {isCrafting && <PixelProgressBar progress={progress} statusText={statusText} />}
 
-      {lootItems.length > 0 && !isCrafting && (
-        <section className="space-y-4">
-          <div className="rpg-panel p-4 flex flex-wrap items-center justify-between gap-3 border-[#99ff88]">
-            <div>
-              <h2 className="font-pixel text-xs text-[#99ff88]">
-                LEVEL UP! VIDEO FORGED ({lootItems.length} ITEMS)
-              </h2>
-              <p className="text-xs text-[#a7b1c1]">
-                บีบอัดวิดีโอเสร็จสิ้น พร้อมดาวน์โหลดทีละไฟล์หรือรวม ZIP
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleDownloadAllZip}
-              className="pixel-btn-gold px-4 py-2.5 text-xs sm:text-sm font-bold"
-            >
-              📦 เก็บยกกล่อง (ZIP)
-            </button>
-          </div>
-
-          <div className="space-y-3">
-            {lootItems.map((item) => (
-              <LootCard key={item.id} item={item} />
-            ))}
-          </div>
-        </section>
-      )}
+      {!isCrafting && <ForgeResults items={lootItems} zipName="pixelforgeth_compressed_videos.zip" />}
     </div>
   );
 }

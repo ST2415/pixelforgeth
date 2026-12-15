@@ -3,8 +3,9 @@
 import React, { useState, useEffect } from 'react';
 import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
-import { LootCard, ForgedLootItem } from '@/components/ui/LootCard';
-import { downloadAsZip } from '@/lib/zipHelper';
+import { ForgedLootItem } from '@/components/ui/LootCard';
+import { ForgeResults } from '@/components/ui/ForgeResults';
+import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
 
 type OutputFormat = 'original' | 'image/webp' | 'image/jpeg';
@@ -107,6 +108,7 @@ export function CompressWorkspace() {
   const [isCrafting, setIsCrafting] = useState<boolean>(false);
   const [progress, setProgress] = useState<number>(0);
   const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
+  const [failedNames, setFailedNames] = useState<string[]>([]);
 
   const { playClick, playHammer, playLevelUp } = useSound();
 
@@ -131,39 +133,47 @@ export function CompressWorkspace() {
     setIsCrafting(true);
     setProgress(5);
     setLootItems([]);
+    setFailedNames([]);
 
     const results: ForgedLootItem[] = [];
+    const failed: string[] = [];
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       try {
         const forged = await compressSingleImage(file, quality, maxWidth, outputFormat);
-        results.push(forged);
+        const keepsFormat =
+          outputFormat === 'original' && ['image/jpeg', 'image/png', 'image/webp'].includes(file.type);
+
+        if (keepsFormat && maxWidth === 0 && forged.outputSize >= file.size) {
+          // Already well compressed: hand back the original so we never make it bigger.
+          if (forged.previewUrl) URL.revokeObjectURL(forged.previewUrl);
+          results.push({
+            ...forged,
+            outputName: file.name,
+            outputSize: file.size,
+            blob: file,
+            previewUrl: URL.createObjectURL(file),
+            note: 'ไฟล์นี้บีบอัดมาดีอยู่แล้ว จึงคงไฟล์เดิมไว้ให้',
+          });
+        } else {
+          results.push(forged);
+        }
         playHammer();
       } catch (err) {
         console.error(err);
+        failed.push(file.name);
       }
       const pct = Math.round(((i + 1) / files.length) * 100);
       setProgress(pct);
     }
 
     setTimeout(() => {
+      setFailedNames(failed);
       setLootItems(results);
       setIsCrafting(false);
-      playLevelUp();
+      if (results.length > 0) playLevelUp();
     }, 250);
-  };
-
-  const handleDownloadAllZip = async () => {
-    if (lootItems.length === 0) return;
-    playClick();
-    await downloadAsZip(
-      lootItems.map((item) => ({
-        filename: item.outputName,
-        blob: item.blob,
-      })),
-      'pixelforgeth_compressed_images.zip'
-    );
   };
 
   return (
@@ -199,6 +209,10 @@ export function CompressWorkspace() {
         }}
         accentColor="#42a5f5"
       />
+
+      {failedNames.length > 0 && (
+        <ToolNotice>เปิดหรือย่อไฟล์เหล่านี้ไม่สำเร็จ: {failedNames.join(', ')}</ToolNotice>
+      )}
 
       {/* แผงปรับแต่งค่าการหลอม (Control Panel) */}
       <div className="rpg-window p-5 sm:p-6 space-y-5">
@@ -293,38 +307,7 @@ export function CompressWorkspace() {
       {/* หลอดพลังขณะประมวลผล */}
       {isCrafting && <PixelProgressBar progress={progress} />}
 
-      {/* กล่องสมบัติแสดงผลลัพธ์ (Loot Box Output) */}
-      {lootItems.length > 0 && !isCrafting && (
-        <section className="space-y-4">
-          <div className="rpg-panel p-4 flex flex-wrap items-center justify-between gap-3 border-[#99ff88]">
-            <div className="flex items-center gap-2.5">
-              <span className="text-xl">🏆</span>
-              <div>
-                <h2 className="font-pixel text-xs text-[#99ff88]">
-                  LEVEL UP! CRAFTING COMPLETE ({lootItems.length} ITEMS)
-                </h2>
-                <p className="text-xs text-[#a7b1c1]">
-                  หลอมไอเทมเสร็จสมบูรณ์ เลือกเก็บทีละชิ้นหรือเก็บยกกล่อง ZIP ได้เลย
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleDownloadAllZip}
-              className="pixel-btn-gold px-4 py-2.5 text-xs sm:text-sm font-bold"
-            >
-              📦 เก็บยกกล่อง (ZIP)
-            </button>
-          </div>
-
-          <div className="space-y-3">
-            {lootItems.map((item) => (
-              <LootCard key={item.id} item={item} />
-            ))}
-          </div>
-        </section>
-      )}
+      {!isCrafting && <ForgeResults items={lootItems} zipName="pixelforgeth_compressed_images.zip" />}
     </div>
   );
 }

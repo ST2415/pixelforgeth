@@ -4,8 +4,9 @@ import React, { useState } from 'react';
 import { PDFDocument } from 'pdf-lib';
 import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
-import { LootCard, ForgedLootItem } from '@/components/ui/LootCard';
-import { downloadAsZip } from '@/lib/zipHelper';
+import { ForgedLootItem } from '@/components/ui/LootCard';
+import { ForgeResults } from '@/components/ui/ForgeResults';
+import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
 
 type PdfCompressMode = 'rasterize' | 'structure';
@@ -45,7 +46,11 @@ async function compressPdfByRasterizing(
   // โหลด pdfjs-dist เฉพาะฝั่ง Client
   const pdfjsLib = await import('pdfjs-dist');
   if (typeof window !== 'undefined' && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
-    pdfjsLib.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
+    // Bundled with the site (no CDN needed)
+    pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+      'pdfjs-dist/build/pdf.worker.min.mjs',
+      import.meta.url
+    ).toString();
   }
 
   const arrayBuffer = await file.arrayBuffer();
@@ -114,6 +119,32 @@ async function compressPdfByRasterizing(
   };
 }
 
+/**
+ * A PDF made of page pictures can end up bigger than the original (for example,
+ * a text-only document). In that case we try the light mode, and if that does not
+ * help either we keep the original file, so the result is never worse than the input.
+ */
+async function keepSmallest(file: File, forged: ForgedLootItem): Promise<ForgedLootItem> {
+  if (forged.outputSize < file.size) return forged;
+
+  try {
+    const light = await compressPdfStructureOnly(file);
+    if (light.outputSize < file.size) {
+      return { ...light, note: 'ไฟล์ข้อความย่อเป็นภาพแล้วไม่เล็กลง จึงใช้โหมดคงข้อความแทน' };
+    }
+  } catch {
+    // fall through to the original file
+  }
+
+  return {
+    ...forged,
+    outputName: file.name,
+    outputSize: file.size,
+    blob: new Blob([await file.arrayBuffer()], { type: 'application/pdf' }),
+    note: 'ไฟล์นี้เล็กที่สุดแล้ว จึงคงไฟล์เดิมไว้ให้',
+  };
+}
+
 export function PdfCompressWorkspace() {
   const [files, setFiles] = useState<File[]>([]);
   const [mode, setMode] = useState<PdfCompressMode>('rasterize');
@@ -122,6 +153,7 @@ export function PdfCompressWorkspace() {
   const [isCrafting, setIsCrafting] = useState<boolean>(false);
   const [progress, setProgress] = useState<number>(0);
   const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
+  const [failedNames, setFailedNames] = useState<string[]>([]);
 
   const { playClick, playHammer, playLevelUp } = useSound();
 
@@ -139,8 +171,10 @@ export function PdfCompressWorkspace() {
     setIsCrafting(true);
     setProgress(5);
     setLootItems([]);
+    setFailedNames([]);
 
     const results: ForgedLootItem[] = [];
+    const failed: string[] = [];
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
@@ -153,31 +187,21 @@ export function PdfCompressWorkspace() {
                 setProgress(Math.round(overall));
               });
 
-        results.push(forged);
+        results.push(await keepSmallest(file, forged));
         playHammer();
       } catch (err) {
         console.error(err);
+        failed.push(file.name);
       }
       setProgress(Math.round(((i + 1) / files.length) * 100));
     }
 
     setTimeout(() => {
+      setFailedNames(failed);
       setLootItems(results);
       setIsCrafting(false);
-      playLevelUp();
+      if (results.length > 0) playLevelUp();
     }, 200);
-  };
-
-  const handleDownloadAllZip = async () => {
-    if (lootItems.length === 0) return;
-    playClick();
-    await downloadAsZip(
-      lootItems.map((item) => ({
-        filename: item.outputName,
-        blob: item.blob,
-      })),
-      'pixelforgeth_compressed_pdfs.zip'
-    );
   };
 
   return (
@@ -211,6 +235,12 @@ export function PdfCompressWorkspace() {
         }}
         accentColor="#7ee4e3"
       />
+
+      {failedNames.length > 0 && (
+        <ToolNotice>
+          ย่อไฟล์เหล่านี้ไม่สำเร็จ (อาจถูกล็อกรหัสผ่านหรือเสียหาย): {failedNames.join(', ')}
+        </ToolNotice>
+      )}
 
       <div className="rpg-window p-5 sm:p-6 space-y-5">
         <div className="flex items-center justify-between border-b-2 border-[#36384a] pb-3">
@@ -291,33 +321,7 @@ export function PdfCompressWorkspace() {
 
       {isCrafting && <PixelProgressBar progress={progress} />}
 
-      {lootItems.length > 0 && !isCrafting && (
-        <section className="space-y-4">
-          <div className="rpg-panel p-4 flex flex-wrap items-center justify-between gap-3 border-[#99ff88]">
-            <div>
-              <h2 className="font-pixel text-xs text-[#99ff88]">
-                LEVEL UP! PDF FORGED ({lootItems.length} ITEMS)
-              </h2>
-              <p className="text-xs text-[#a7b1c1]">
-                ประมวลผลไฟล์ PDF เสร็จสิ้น พร้อมเก็บเข้ากระเป๋า
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleDownloadAllZip}
-              className="pixel-btn-gold px-4 py-2.5 text-xs sm:text-sm font-bold"
-            >
-              📦 เก็บยกกล่อง (ZIP)
-            </button>
-          </div>
-
-          <div className="space-y-3">
-            {lootItems.map((item) => (
-              <LootCard key={item.id} item={item} />
-            ))}
-          </div>
-        </section>
-      )}
+      {!isCrafting && <ForgeResults items={lootItems} zipName="pixelforgeth_compressed_pdfs.zip" />}
     </div>
   );
 }

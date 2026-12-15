@@ -4,7 +4,9 @@ import React, { useState } from 'react';
 import { PDFDocument } from 'pdf-lib';
 import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
-import { LootCard, ForgedLootItem } from '@/components/ui/LootCard';
+import { ForgedLootItem } from '@/components/ui/LootCard';
+import { ForgeResults } from '@/components/ui/ForgeResults';
+import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
 
 async function normalizeImageForPdf(file: File): Promise<{ bytes: Uint8Array; type: 'jpg' | 'png' }> {
@@ -60,22 +62,26 @@ export default function ImagesToPdfPage() {
   const [isCrafting, setIsCrafting] = useState<boolean>(false);
   const [progress, setProgress] = useState<number>(0);
   const [lootItem, setLootItem] = useState<ForgedLootItem | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const { playHammer, playLevelUp } = useSound();
 
   const handleFilesSelected = (incoming: File[]) => {
     const validImages = incoming.filter((f) => f.type.startsWith('image/'));
+    setErrorMsg(null);
     setFiles((prev) => [...prev, ...validImages]);
   };
 
   const handleConvertToPdf = async () => {
     if (files.length === 0 || isCrafting) return;
 
+    setErrorMsg(null);
     playHammer();
     setIsCrafting(true);
     setProgress(5);
     setLootItem(null);
 
+    try {
     const pdfDoc = await PDFDocument.create();
     let totalInputBytes = 0;
 
@@ -118,6 +124,11 @@ export default function ImagesToPdfPage() {
       setIsCrafting(false);
       playLevelUp();
     }, 200);
+    } catch (err) {
+      console.error(err);
+      setErrorMsg(err instanceof Error ? err.message : 'สร้างไฟล์ PDF ไม่สำเร็จ');
+      setIsCrafting(false);
+    }
   };
 
   return (
@@ -148,9 +159,12 @@ export default function ImagesToPdfPage() {
         onClearAll={() => {
           setFiles([]);
           setLootItem(null);
+          setErrorMsg(null);
         }}
         accentColor="#7ee4e3"
       />
+
+      {errorMsg && <ToolNotice>{errorMsg}</ToolNotice>}
 
       <div className="rpg-window p-5 sm:p-6 space-y-4">
         <div className="bg-[#1d1f29] p-4 border-2 border-[#36384a]">
@@ -180,7 +194,7 @@ export default function ImagesToPdfPage() {
 
       {isCrafting && <PixelProgressBar progress={progress} />}
 
-      {lootItem && !isCrafting && <LootCard item={lootItem} />}
+      {lootItem && !isCrafting && <ForgeResults items={[lootItem]} />}
     </div>
   );
 }

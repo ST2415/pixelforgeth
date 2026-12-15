@@ -1,24 +1,33 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
-import { FFmpeg } from '@ffmpeg/ffmpeg';
+import React, { useState, useEffect } from 'react';
 import { fetchFile } from '@ffmpeg/util';
 import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
-import { LootCard, ForgedLootItem } from '@/components/ui/LootCard';
+import { ForgedLootItem } from '@/components/ui/LootCard';
+import { ForgeResults } from '@/components/ui/ForgeResults';
 import { useSound } from '@/components/context/SoundContext';
+import { getFfmpeg, resetFfmpeg, setFfmpegProgressHandler } from '@/lib/ffmpegLoader';
+
+// Containers that can be cut without re-encoding, and their MIME types
+const SAFE_COPY_EXT: Record<string, string> = {
+  mp4: 'video/mp4',
+  mov: 'video/quicktime',
+  webm: 'video/webm',
+  mkv: 'video/x-matroska',
+};
 
 export default function TrimVideoPage() {
   const [files, setFiles] = useState<File[]>([]);
   const [startSec, setStartSec] = useState<number>(0);
   const [endSec, setEndSec] = useState<number>(10);
+  const [fastMode, setFastMode] = useState<boolean>(false);
   const [isCrafting, setIsCrafting] = useState<boolean>(false);
   const [progress, setProgress] = useState<number>(0);
   const [statusText, setStatusText] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lootItem, setLootItem] = useState<ForgedLootItem | null>(null);
 
-  const ffmpegRef = useRef<FFmpeg | null>(null);
   const { playHammer, playLevelUp } = useSound();
 
   useEffect(() => {
@@ -52,50 +61,37 @@ export default function TrimVideoPage() {
     setLootItem(null);
 
     try {
-      if (!ffmpegRef.current) {
-        ffmpegRef.current = new FFmpeg();
-      }
-      const ffmpeg = ffmpegRef.current;
-
-      ffmpeg.on('progress', ({ progress: p }) => {
-        setProgress(Math.max(5, Math.min(100, Math.round(p * 100))));
-      });
-
-      if (!ffmpeg.loaded) {
-        setStatusText('กำลังปลุกเอนจิน FFmpeg ในเบราว์เซอร์...');
-        await ffmpeg.load();
-      }
+      const ffmpeg = await getFfmpeg(setStatusText);
+      setFfmpegProgressHandler((ratio) => setProgress(Math.max(5, Math.round(ratio * 100))));
 
       setStatusText('กำลังตัดช่วงเวลาวิดีโอ...');
       const extMatch = file.name.match(/\.[^/.]+$/);
       const inputExt = extMatch ? extMatch[0] : '.mp4';
       const inputName = `trim_in${inputExt}`;
-      const outputName = 'trim_out.mp4';
+
+      // Fast mode keeps the original video data, so it also keeps the original container.
+      const sourceExt = inputExt.replace('.', '').toLowerCase();
+      const outExt = fastMode && SAFE_COPY_EXT[sourceExt] ? sourceExt : 'mp4';
+      const outMime = SAFE_COPY_EXT[outExt] ?? 'video/mp4';
+      const outputName = `trim_out.${outExt}`;
 
       await ffmpeg.writeFile(inputName, await fetchFile(file));
 
-      await ffmpeg.exec([
-        '-ss',
-        String(startSec),
-        '-to',
-        String(endSec),
-        '-i',
-        inputName,
-        '-c:v',
-        'libx264',
-        '-preset',
-        'fast',
-        '-c:a',
-        'aac',
-        '-movflags',
-        '+faststart',
-        outputName,
-      ]);
+      const timeArgs = ['-ss', String(startSec), '-to', String(endSec), '-i', inputName];
+      const codecArgs = fastMode
+        ? ['-c', 'copy', '-avoid_negative_ts', 'make_zero']
+        : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-c:a', 'aac', '-movflags', '+faststart'];
 
+      const exitCode = await ffmpeg.exec([...timeArgs, ...codecArgs, outputName]);
+
+      setFfmpegProgressHandler(null);
       playHammer();
       const data = await ffmpeg.readFile(outputName);
       const uint8 = data instanceof Uint8Array ? data : new TextEncoder().encode(data);
-      const blob = new Blob([new Uint8Array(uint8)], { type: 'video/mp4' });
+      if (exitCode !== 0 || uint8.length < 1024) {
+        throw new Error('empty-output');
+      }
+      const blob = new Blob([new Uint8Array(uint8)], { type: outMime });
       const previewUrl = URL.createObjectURL(blob);
       const baseName = file.name.replace(/\.[^/.]+$/, '');
 
@@ -107,7 +103,10 @@ export default function TrimVideoPage() {
         setLootItem({
           id: `trim-${Date.now()}`,
           originalName: file.name,
-          outputName: `${baseName}_${startSec}s-${endSec}s.mp4`,
+          outputName: `${baseName}_${startSec}s-${endSec}s.${outExt}`,
+          note: fastMode
+            ? 'ตัดแบบเร็ว (ไม่เข้ารหัสใหม่) จุดเริ่มอาจเลื่อนไปที่คีย์เฟรมใกล้เคียง'
+            : 'ตัดแบบแม่นยำ (เข้ารหัสใหม่เป็น MP4)',
           originalSize: file.size,
           outputSize: blob.size,
           blob,
@@ -118,8 +117,10 @@ export default function TrimVideoPage() {
       }, 200);
     } catch (err) {
       console.error(err);
+      setFfmpegProgressHandler(null);
+      resetFfmpeg();
       setErrorMsg(
-        'ตัดวิดีโอไม่สำเร็จ กรุณาตรวจสอบว่าเปิด COOP/COEP headers ใน next.config.mjs และใช้เบราว์เซอร์ที่รองรับ SharedArrayBuffer'
+        'ตัดวิดีโอไม่สำเร็จ ตรวจสอบว่าช่วงเวลาที่เลือกอยู่ในความยาววิดีโอ หรือลองรีเฟรชหน้าแล้วลองใหม่'
       );
       setIsCrafting(false);
     }
@@ -192,10 +193,27 @@ export default function TrimVideoPage() {
               min={0.5}
               step={0.5}
               value={endSec}
-              onChange={(e) => setEndSec(Math.max(0.5, Number(e.target.value)))}
+              onChange={(e) => setEndSec(Math.max(0, Number(e.target.value)))}
               className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none"
             />
           </div>
+        </div>
+
+        <div className="bg-[#1d1f29] p-4 border-2 border-[#36384a] space-y-2">
+          <label className="flex items-start gap-3 text-xs sm:text-sm text-white cursor-pointer">
+            <input
+              type="checkbox"
+              checked={fastMode}
+              onChange={(e) => setFastMode(e.target.checked)}
+              className="w-4 h-4 mt-0.5 accent-[#ffd780]"
+            />
+            <span>
+              <strong>ตัดแบบเร็ว (ไม่เข้ารหัสใหม่)</strong>
+              <span className="block text-[11px] text-[#a7b1c1] mt-1">
+                เร็วกว่ามากและภาพไม่เสียคุณภาพ เหมาะกับไฟล์ใหญ่ แต่จุดเริ่มต้นอาจเลื่อนไปที่คีย์เฟรมใกล้เคียง ปิดไว้เพื่อตัดแม่นยำระดับเฟรม
+              </span>
+            </span>
+          </label>
         </div>
 
         <button
@@ -211,7 +229,7 @@ export default function TrimVideoPage() {
 
       {isCrafting && <PixelProgressBar progress={progress} statusText={statusText} />}
 
-      {lootItem && !isCrafting && <LootCard item={lootItem} />}
+      {lootItem && !isCrafting && <ForgeResults items={[lootItem]} />}
     </div>
   );
 }
