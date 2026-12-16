@@ -1,7 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { fetchFile } from '@ffmpeg/util';
+import React, { useEffect, useRef, useState } from 'react';
 import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
 import { ForgedLootItem } from '@/components/ui/LootCard';
@@ -9,10 +8,18 @@ import { ForgeResults } from '@/components/ui/ForgeResults';
 import { ToolHeader } from '@/components/ui/ToolHeader';
 import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
+import { LargeVideoNotice } from '@/components/ui/LargeVideoNotice';
+import { formatBytes } from '@/lib/formatBytes';
 import {
+  MAX_VIDEO_BYTES,
+  MAX_VIDEO_LABEL,
   clearFfmpegLog,
+  etaText,
+  explainMemoryError,
   getFfmpeg,
   getFfmpegLog,
+  isTerminatedError,
+  mountInputFile,
   resetFfmpeg,
   setFfmpegProgressHandler,
 } from '@/lib/ffmpegLoader';
@@ -20,13 +27,14 @@ import { baseName, fileExt } from '@/lib/imageForge';
 
 type ConvertTarget = 'mp3' | 'gif';
 
-const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
 const MAX_GIF_SECONDS = 20;
 const GIF_WIDTHS = [240, 320, 480, 640];
 const GIF_FPS = [8, 10, 12, 15];
 const MP3_BITRATES = [96, 128, 192, 256, 320];
 
-function explainError(log: string): string {
+function explainError(log: string, err?: unknown): string {
+  const memory = explainMemoryError(log, err);
+  if (memory) return memory;
   if (/does not contain any stream|Stream map .* matches no streams/i.test(log)) {
     return 'วิดีโอนี้ไม่มีแทร็กเสียง จึงสกัดเป็น MP3 ไม่ได้';
   }
@@ -47,6 +55,8 @@ export function VideoConvertWorkspace() {
   const [isCrafting, setIsCrafting] = useState(false);
   const [progress, setProgress] = useState(0);
   const [statusText, setStatusText] = useState('');
+  const [detailText, setDetailText] = useState('');
+  const cancelledRef = useRef(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
 
@@ -66,7 +76,7 @@ export function VideoConvertWorkspace() {
       const isVideo = f.type.startsWith('video/') || /\.(mp4|webm|mov|mkv|avi)$/i.test(f.name);
       if (!isVideo) return false;
       if (f.size > MAX_VIDEO_BYTES) {
-        setErrorMsg(`ไฟล์ "${f.name}" ใหญ่เกิน 250MB อาจทำให้เบราว์เซอร์ค้าง`);
+        setErrorMsg(`ไฟล์ "${f.name}" (${formatBytes(f.size)}) ใหญ่เกิน ${MAX_VIDEO_LABEL} ที่รองรับ`);
         return false;
       }
       return true;
@@ -86,7 +96,11 @@ export function VideoConvertWorkspace() {
     playHammer();
     setIsCrafting(true);
     setProgress(2);
+    setDetailText('');
     setLootItems([]);
+    cancelledRef.current = false;
+    const startedAt = performance.now();
+    let mounted: Awaited<ReturnType<typeof mountInputFile>> | null = null;
 
     const results: ForgedLootItem[] = [];
     const failed: string[] = [];
@@ -98,17 +112,19 @@ export function VideoConvertWorkspace() {
         const file = files[i];
         setStatusText(`กำลังหลอม (${i + 1}/${files.length}): ${file.name}`);
         setProgress(Math.round((i / files.length) * 100));
-        setFfmpegProgressHandler((ratio) =>
-          setProgress(Math.round(((i + ratio) / files.length) * 100))
-        );
+        setFfmpegProgressHandler((ratio) => {
+          const overall = (i + ratio) / files.length;
+          setProgress(Math.round(overall * 100));
+          setDetailText(etaText(startedAt, overall));
+        });
         clearFfmpegLog();
 
-        const ext = fileExt(file.name) || 'mp4';
-        const inputName = `convert_in_${i}.${ext}`;
         const outputInternal = `convert_out_${i}.${target}`;
 
         try {
-          await ffmpeg.writeFile(inputName, await fetchFile(file));
+          // Read the file from disk piece by piece (no full copy in memory)
+          mounted = await mountInputFile(ffmpeg, file, String(i));
+          const inputName = mounted.path;
 
           const args =
             target === 'mp3'
@@ -149,14 +165,16 @@ export function VideoConvertWorkspace() {
           playHammer();
         } catch (err) {
           console.error(err);
-          failed.push(`${file.name}: ${explainError(getFfmpegLog())}`);
+          if (cancelledRef.current || isTerminatedError(err)) throw err;
+          failed.push(`${file.name}: ${explainError(getFfmpegLog(), err)}`);
           // the engine may be in a bad state after an error, start fresh next time
           resetFfmpeg();
           if (i < files.length - 1) {
             ffmpeg = await getFfmpeg(setStatusText);
           }
         } finally {
-          await ffmpeg.deleteFile(inputName).catch(() => {});
+          await mounted?.release();
+          mounted = null;
           await ffmpeg.deleteFile(outputInternal).catch(() => {});
         }
       }
@@ -168,11 +186,20 @@ export function VideoConvertWorkspace() {
     } catch (err) {
       console.error(err);
       resetFfmpeg();
-      setErrorMsg('โหลดเอนจิน FFmpeg ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วรีเฟรชหน้าอีกครั้ง');
+      if (cancelledRef.current || isTerminatedError(err)) {
+        setErrorMsg('ยกเลิกงานแล้ว');
+      } else {
+        setErrorMsg('โหลดเอนจิน FFmpeg ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วรีเฟรชหน้าอีกครั้ง');
+      }
     } finally {
       setFfmpegProgressHandler(null);
       setIsCrafting(false);
     }
+  };
+
+  const handleCancel = () => {
+    cancelledRef.current = true;
+    resetFfmpeg(); // stops the running job
   };
 
   const numberInput =
@@ -192,7 +219,7 @@ export function VideoConvertWorkspace() {
 
       <PixelDropzone
         accept="video/*,.mkv,.avi"
-        acceptLabel="MP4, WebM, MOV (ไม่เกิน 250MB)"
+        acceptLabel={`MP4, WebM, MOV (สูงสุด ${MAX_VIDEO_LABEL})`}
         files={files}
         onFilesSelected={handleFilesSelected}
         onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
@@ -337,7 +364,16 @@ export function VideoConvertWorkspace() {
         </button>
       </div>
 
-      {isCrafting && <PixelProgressBar progress={progress} statusText={statusText} />}
+      <LargeVideoNotice files={files} />
+
+      {isCrafting && (
+        <PixelProgressBar
+          progress={progress}
+          statusText={statusText}
+          detailText={detailText}
+          onCancel={handleCancel}
+        />
+      )}
 
       {!isCrafting && (
         <ForgeResults

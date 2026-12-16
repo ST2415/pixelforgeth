@@ -127,3 +127,15 @@ export async function forgeImage(
     release();
   }
 }
+
+/** Width and height of an image file, or null if the browser cannot open it. */
+export async function readImageSize(file: File): Promise<{ width: number; height: number } | null> {
+  try {
+    const { img, release } = await loadImage(file);
+    const size = { width: img.naturalWidth || img.width, height: img.naturalHeight || img.height };
+    release();
+    return size;
+  } catch {
+    return null;
+  }
+}

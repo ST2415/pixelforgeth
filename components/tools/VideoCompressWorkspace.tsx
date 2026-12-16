@@ -1,15 +1,26 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { fetchFile } from '@ffmpeg/util';
+import React, { useState, useEffect, useRef } from 'react';
 import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
 import { ForgedLootItem } from '@/components/ui/LootCard';
 import { ForgeResults } from '@/components/ui/ForgeResults';
 import { useSound } from '@/components/context/SoundContext';
-import { getFfmpeg, resetFfmpeg, setFfmpegProgressHandler } from '@/lib/ffmpegLoader';
-
-const MAX_VIDEO_BYTES = 250 * 1024 * 1024; // แนะนำไม่เกิน 250MB ป้องกัน RAM เบราว์เซอร์เต็ม
+import { LargeVideoNotice } from '@/components/ui/LargeVideoNotice';
+import { formatBytes } from '@/lib/formatBytes';
+import {
+  MAX_VIDEO_BYTES,
+  MAX_VIDEO_LABEL,
+  clearFfmpegLog,
+  etaText,
+  explainMemoryError,
+  getFfmpeg,
+  getFfmpegLog,
+  isTerminatedError,
+  mountInputFile,
+  resetFfmpeg,
+  setFfmpegProgressHandler,
+} from '@/lib/ffmpegLoader';
 
 export function VideoCompressWorkspace() {
   const [files, setFiles] = useState<File[]>([]);
@@ -18,6 +29,8 @@ export function VideoCompressWorkspace() {
   const [isCrafting, setIsCrafting] = useState<boolean>(false);
   const [progress, setProgress] = useState<number>(0);
   const [statusText, setStatusText] = useState<string>('');
+  const [detailText, setDetailText] = useState<string>('');
+  const cancelledRef = useRef(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
 
@@ -34,9 +47,9 @@ export function VideoCompressWorkspace() {
   const handleFilesSelected = (incoming: File[]) => {
     setErrorMsg(null);
     const validVideos = incoming.filter((f) => {
-      if (!f.type.startsWith('video/')) return false;
+      if (!f.type.startsWith('video/') && !/\.(mp4|mov|mkv|webm|avi|m4v)$/i.test(f.name)) return false;
       if (f.size > MAX_VIDEO_BYTES) {
-        setErrorMsg(`ไฟล์ "${f.name}" มีขนาดเกิน 250MB อาจทำให้เบราว์เซอร์ค้าง`);
+        setErrorMsg(`ไฟล์ "${f.name}" (${formatBytes(f.size)}) ใหญ่เกิน ${MAX_VIDEO_LABEL} ที่รองรับ`);
         return false;
       }
       return true;
@@ -51,25 +64,33 @@ export function VideoCompressWorkspace() {
     playHammer();
     setIsCrafting(true);
     setProgress(2);
+    setDetailText('');
     setLootItems([]);
+    cancelledRef.current = false;
+    const startedAt = performance.now();
+    let mounted: Awaited<ReturnType<typeof mountInputFile>> | null = null;
 
     try {
       const ffmpeg = await getFfmpeg(setStatusText);
-      setFfmpegProgressHandler((ratio) => setProgress(Math.max(2, Math.round(ratio * 100))));
       const results: ForgedLootItem[] = [];
 
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
         setStatusText(`กำลังหลอมวิดีโอ (${i + 1}/${files.length}): ${file.name}`);
 
-        const extMatch = file.name.match(/\.[^/.]+$/);
-        const inputExt = extMatch ? extMatch[0] : '.mp4';
-        const inputName = `input_${i}${inputExt}`;
         const outputNameInternal = `output_${i}.mp4`;
 
-        await ffmpeg.writeFile(inputName, await fetchFile(file));
+        setFfmpegProgressHandler((ratio) => {
+          const overall = (i + ratio) / files.length;
+          setProgress(Math.max(2, Math.round(overall * 100)));
+          setDetailText(etaText(startedAt, overall));
+        });
+        clearFfmpegLog();
 
-        const args = ['-i', inputName, '-c:v', 'libx264', '-crf', String(crf), '-preset', 'fast'];
+        // Read the file from disk piece by piece (no full copy in memory)
+        mounted = await mountInputFile(ffmpeg, file, String(i));
+
+        const args = ['-i', mounted.path, '-c:v', 'libx264', '-crf', String(crf), '-preset', 'fast'];
 
         if (maxWidth > 0) {
           // ย่อความกว้างตามสัดส่วนและให้หารด้วย 2 ลงตัวตามข้อกำหนด H.264
@@ -78,7 +99,8 @@ export function VideoCompressWorkspace() {
 
         args.push('-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', outputNameInternal);
 
-        await ffmpeg.exec(args);
+        const exitCode = await ffmpeg.exec(args);
+        if (exitCode !== 0) throw new Error(`ffmpeg exit code ${exitCode}`);
         playHammer();
 
         const data = await ffmpeg.readFile(outputNameInternal);
@@ -112,7 +134,8 @@ export function VideoCompressWorkspace() {
           });
         }
 
-        await ffmpeg.deleteFile(inputName).catch(() => {});
+        await mounted.release();
+        mounted = null;
         await ffmpeg.deleteFile(outputNameInternal).catch(() => {});
       }
 
@@ -121,12 +144,25 @@ export function VideoCompressWorkspace() {
       playLevelUp();
     } catch (err) {
       console.error(err);
+      const memoryMessage = explainMemoryError(getFfmpegLog(), err);
       resetFfmpeg();
-      setErrorMsg('ย่อวิดีโอไม่สำเร็จ ลองใช้ไฟล์ที่เล็กลง หรือรีเฟรชหน้าแล้วลองใหม่อีกครั้ง');
+      if (cancelledRef.current || isTerminatedError(err)) {
+        setErrorMsg('ยกเลิกงานแล้ว');
+      } else {
+        setErrorMsg(
+          memoryMessage ?? 'ย่อวิดีโอไม่สำเร็จ ไฟล์อาจเสียหายหรือใช้โคเดกที่ไม่รองรับ ลองรีเฟรชหน้าแล้วลองใหม่อีกครั้ง'
+        );
+      }
     } finally {
+      await mounted?.release();
       setFfmpegProgressHandler(null);
       setIsCrafting(false);
     }
+  };
+
+  const handleCancel = () => {
+    cancelledRef.current = true;
+    resetFfmpeg(); // stops the running job
   };
 
   return (
@@ -144,13 +180,13 @@ export function VideoCompressWorkspace() {
           🎬 ย่อขนาดวิดีโอ (Compress Video)
         </h1>
         <p className="text-sm text-[#a7b1c1] mt-1">
-          บีบอัดไฟล์วิดีโอเป็น MP4 (H.264/AAC) บนเบราว์เซอร์โดยไม่ส่งขึ้นเซิร์ฟเวอร์ (แนะนำขนาดไม่เกิน 250MB ต่อไฟล์)
+          บีบอัดไฟล์วิดีโอเป็น MP4 (H.264/AAC) บนเบราว์เซอร์โดยไม่ส่งขึ้นเซิร์ฟเวอร์ (รองรับไฟล์ใหญ่สูงสุด {MAX_VIDEO_LABEL} ต่อไฟล์)
         </p>
       </div>
 
       <PixelDropzone
         accept="video/*"
-        acceptLabel="MP4, WebM, MOV (Max 250MB)"
+        acceptLabel={`MP4, WebM, MOV (สูงสุด ${MAX_VIDEO_LABEL})`}
         files={files}
         onFilesSelected={handleFilesSelected}
         onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
@@ -231,7 +267,16 @@ export function VideoCompressWorkspace() {
         </button>
       </div>
 
-      {isCrafting && <PixelProgressBar progress={progress} statusText={statusText} />}
+      <LargeVideoNotice files={files} />
+
+      {isCrafting && (
+        <PixelProgressBar
+          progress={progress}
+          statusText={statusText}
+          detailText={detailText}
+          onCancel={handleCancel}
+        />
+      )}
 
       {!isCrafting && <ForgeResults items={lootItems} zipName="pixelforgeth_compressed_videos.zip" />}
     </div>

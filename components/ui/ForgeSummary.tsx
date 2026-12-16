@@ -88,7 +88,7 @@ export function ForgeSummary({
             <>
               ก่อน <strong className="text-white">{formatBytes(totalIn)}</strong> → หลัง{' '}
               <strong style={{ color }}>{formatBytes(totalOut)}</strong>
-              {!reduced && totalOut > totalIn && ' (ไฟล์ใหม่ใหญ่ขึ้นเล็กน้อยตามธรรมชาติของงานนี้)'}
+              {!reduced && totalOut > totalIn && ' (ไฟล์ผลลัพธ์ใหญ่กว่าต้นฉบับ)'}
             </>
           ) : (
             <>

@@ -1,0 +1,1012 @@
+diff --git a/.gitignore b/.gitignore
+index 65e7a54..2aba967 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -24,3 +24,4 @@ yarn-error.log*
+ next-env.d.ts
+ # ffmpeg engine copied by scripts/copy-ffmpeg-core.mjs
+ public/ffmpeg/
++public/pdfjs/
+diff --git a/app/video/trim/page.tsx b/app/video/trim/page.tsx
+index fc473b1..4732dc9 100644
+--- a/app/video/trim/page.tsx
++++ b/app/video/trim/page.tsx
+@@ -1,13 +1,26 @@
+ 'use client';
+ 
+-import React, { useState, useEffect } from 'react';
+-import { fetchFile } from '@ffmpeg/util';
++import React, { useState, useEffect, useRef } from 'react';
+ import { PixelDropzone } from '@/components/ui/PixelDropzone';
+ import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
+ import { ForgedLootItem } from '@/components/ui/LootCard';
+ import { ForgeResults } from '@/components/ui/ForgeResults';
+ import { useSound } from '@/components/context/SoundContext';
+-import { getFfmpeg, resetFfmpeg, setFfmpegProgressHandler } from '@/lib/ffmpegLoader';
++import { LargeVideoNotice } from '@/components/ui/LargeVideoNotice';
++import { formatBytes } from '@/lib/formatBytes';
++import {
++  MAX_VIDEO_BYTES,
++  MAX_VIDEO_LABEL,
++  clearFfmpegLog,
++  etaText,
++  explainMemoryError,
++  getFfmpeg,
++  getFfmpegLog,
++  isTerminatedError,
++  mountInputFile,
++  resetFfmpeg,
++  setFfmpegProgressHandler,
++} from '@/lib/ffmpegLoader';
+ 
+ // Containers that can be cut without re-encoding, and their MIME types
+ const SAFE_COPY_EXT: Record<string, string> = {
+@@ -25,6 +38,8 @@ export default function TrimVideoPage() {
+   const [isCrafting, setIsCrafting] = useState<boolean>(false);
+   const [progress, setProgress] = useState<number>(0);
+   const [statusText, setStatusText] = useState<string>('');
++  const [detailText, setDetailText] = useState<string>('');
++  const cancelledRef = useRef(false);
+   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+   const [lootItem, setLootItem] = useState<ForgedLootItem | null>(null);
+ 
+@@ -40,7 +55,14 @@ export default function TrimVideoPage() {
+ 
+   const handleFilesSelected = (incoming: File[]) => {
+     setErrorMsg(null);
+-    const validVideos = incoming.filter((f) => f.type.startsWith('video/'));
++    const validVideos = incoming.filter((f) => {
++      if (!f.type.startsWith('video/') && !/\.(mp4|mov|mkv|webm|avi|m4v)$/i.test(f.name)) return false;
++      if (f.size > MAX_VIDEO_BYTES) {
++        setErrorMsg(`ไฟล์ "${f.name}" (${formatBytes(f.size)}) ใหญ่เกิน ${MAX_VIDEO_LABEL} ที่รองรับ`);
++        return false;
++      }
++      return true;
++    });
+     setFiles(validVideos.slice(0, 1)); // ตัดทีละ 1 ไฟล์
+     setLootItem(null);
+   };
+@@ -58,16 +80,23 @@ export default function TrimVideoPage() {
+     playHammer();
+     setIsCrafting(true);
+     setProgress(5);
++    setDetailText('');
+     setLootItem(null);
++    cancelledRef.current = false;
++    const startedAt = performance.now();
++    let mounted: Awaited<ReturnType<typeof mountInputFile>> | null = null;
+ 
+     try {
+       const ffmpeg = await getFfmpeg(setStatusText);
+-      setFfmpegProgressHandler((ratio) => setProgress(Math.max(5, Math.round(ratio * 100))));
++      setFfmpegProgressHandler((ratio) => {
++        setProgress(Math.max(5, Math.round(ratio * 100)));
++        setDetailText(etaText(startedAt, ratio));
++      });
++      clearFfmpegLog();
+ 
+       setStatusText('กำลังตัดช่วงเวลาวิดีโอ...');
+       const extMatch = file.name.match(/\.[^/.]+$/);
+       const inputExt = extMatch ? extMatch[0] : '.mp4';
+-      const inputName = `trim_in${inputExt}`;
+ 
+       // Fast mode keeps the original video data, so it also keeps the original container.
+       const sourceExt = inputExt.replace('.', '').toLowerCase();
+@@ -75,9 +104,10 @@ export default function TrimVideoPage() {
+       const outMime = SAFE_COPY_EXT[outExt] ?? 'video/mp4';
+       const outputName = `trim_out.${outExt}`;
+ 
+-      await ffmpeg.writeFile(inputName, await fetchFile(file));
++      // Read the file from disk piece by piece (no full copy in memory)
++      mounted = await mountInputFile(ffmpeg, file, '0');
+ 
+-      const timeArgs = ['-ss', String(startSec), '-to', String(endSec), '-i', inputName];
++      const timeArgs = ['-ss', String(startSec), '-to', String(endSec), '-i', mounted.path];
+       const codecArgs = fastMode
+         ? ['-c', 'copy', '-avoid_negative_ts', 'make_zero']
+         : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-c:a', 'aac', '-movflags', '+faststart'];
+@@ -95,7 +125,8 @@ export default function TrimVideoPage() {
+       const previewUrl = URL.createObjectURL(blob);
+       const baseName = file.name.replace(/\.[^/.]+$/, '');
+ 
+-      await ffmpeg.deleteFile(inputName).catch(() => {});
++      await mounted.release();
++      mounted = null;
+       await ffmpeg.deleteFile(outputName).catch(() => {});
+ 
+       setProgress(100);
+@@ -117,15 +148,28 @@ export default function TrimVideoPage() {
+       }, 200);
+     } catch (err) {
+       console.error(err);
++      const memoryMessage = explainMemoryError(getFfmpegLog(), err);
+       setFfmpegProgressHandler(null);
+       resetFfmpeg();
+-      setErrorMsg(
+-        'ตัดวิดีโอไม่สำเร็จ ตรวจสอบว่าช่วงเวลาที่เลือกอยู่ในความยาววิดีโอ หรือลองรีเฟรชหน้าแล้วลองใหม่'
+-      );
++      if (cancelledRef.current || isTerminatedError(err)) {
++        setErrorMsg('ยกเลิกงานแล้ว');
++      } else {
++        setErrorMsg(
++          memoryMessage ??
++            'ตัดวิดีโอไม่สำเร็จ ตรวจสอบว่าช่วงเวลาที่เลือกอยู่ในความยาววิดีโอ หรือลองรีเฟรชหน้าแล้วลองใหม่'
++        );
++      }
+       setIsCrafting(false);
++    } finally {
++      await mounted?.release();
+     }
+   };
+ 
++  const handleCancel = () => {
++    cancelledRef.current = true;
++    resetFfmpeg(); // stops the running job
++  };
++
+   return (
+     <div className="space-y-6">
+       <div className="rpg-panel p-5 sm:p-6">
+@@ -147,7 +191,7 @@ export default function TrimVideoPage() {
+ 
+       <PixelDropzone
+         accept="video/*"
+-        acceptLabel="MP4, WebM, MOV"
++        acceptLabel={`MP4, WebM, MOV (สูงสุด ${MAX_VIDEO_LABEL})`}
+         multiple={false}
+         files={files}
+         onFilesSelected={handleFilesSelected}
+@@ -227,7 +271,16 @@ export default function TrimVideoPage() {
+         </button>
+       </div>
+ 
+-      {isCrafting && <PixelProgressBar progress={progress} statusText={statusText} />}
++      <LargeVideoNotice files={files} />
++
++      {isCrafting && (
++        <PixelProgressBar
++          progress={progress}
++          statusText={statusText}
++          detailText={detailText}
++          onCancel={handleCancel}
++        />
++      )}
+ 
+       {lootItem && !isCrafting && <ForgeResults items={[lootItem]} />}
+     </div>
+diff --git a/components/tools/ImageResizeWorkspace.tsx b/components/tools/ImageResizeWorkspace.tsx
+index cafb65b..0be47ff 100644
+--- a/components/tools/ImageResizeWorkspace.tsx
++++ b/components/tools/ImageResizeWorkspace.tsx
+@@ -15,6 +15,7 @@ import {
+   OutputMime,
+   baseName,
+   forgeImage,
++  readImageSize,
+   sameFormatMime,
+ } from '@/lib/imageForge';
+ 
+@@ -32,11 +33,14 @@ const PRESETS = [3840, 1920, 1280, 800, 400];
+ export function ImageResizeWorkspace() {
+   const [files, setFiles] = useState<File[]>([]);
+   const [mode, setMode] = useState<ResizeMode>('fit');
+-  const [maxWidth, setMaxWidth] = useState<number>(1920);
+-  const [maxHeight, setMaxHeight] = useState<number>(0);
++  const [maxWidthText, setMaxWidthText] = useState<string>('1920');
++  const [maxHeightText, setMaxHeightText] = useState<string>('');
++  const [allowUpscale, setAllowUpscale] = useState<boolean>(false);
++  const [firstSize, setFirstSize] = useState<{ width: number; height: number } | null>(null);
++  const [unchangedCount, setUnchangedCount] = useState(0);
+   const [percent, setPercent] = useState<number>(50);
+-  const [exactWidth, setExactWidth] = useState<number>(800);
+-  const [exactHeight, setExactHeight] = useState<number>(600);
++  const [exactWidthText, setExactWidthText] = useState<string>('800');
++  const [exactHeightText, setExactHeightText] = useState<string>('600');
+   const [format, setFormat] = useState<FormatChoice>('keep');
+   const [quality, setQuality] = useState<number>(85);
+   const [isCrafting, setIsCrafting] = useState(false);
+@@ -60,6 +64,28 @@ export function ImageResizeWorkspace() {
+     setFiles((prev) => [...prev, ...images]);
+   };
+ 
++  const toInt = (text: string) => {
++    const n = parseInt(text, 10);
++    return Number.isFinite(n) && n > 0 ? n : 0;
++  };
++  const maxWidth = toInt(maxWidthText);
++  const maxHeight = toInt(maxHeightText);
++  const exactWidth = toInt(exactWidthText);
++  const exactHeight = toInt(exactHeightText);
++
++  // Read the size of the first image so we can show a live preview of the result.
++  useEffect(() => {
++    let alive = true;
++    if (files[0]) {
++      readImageSize(files[0]).then((size) => alive && setFirstSize(size));
++    } else {
++      setFirstSize(null);
++    }
++    return () => {
++      alive = false;
++    };
++  }, [files]);
++
+   const resolveSize = (w: number, h: number) => {
+     if (mode === 'percent') {
+       return { width: (w * percent) / 100, height: (h * percent) / 100 };
+@@ -70,7 +96,7 @@ export function ImageResizeWorkspace() {
+     // fit: shrink to fit the box, never enlarge
+     const limitW = maxWidth > 0 ? maxWidth : Infinity;
+     const limitH = maxHeight > 0 ? maxHeight : Infinity;
+-    const ratio = Math.min(1, limitW / w, limitH / h);
++    const ratio = Math.min(allowUpscale ? Infinity : 1, limitW / w, limitH / h);
+     return { width: w * ratio, height: h * ratio };
+   };
+ 
+@@ -99,10 +125,12 @@ export function ImageResizeWorkspace() {
+     setLootItems([]);
+     setErrors([]);
+     setGpsCleaned(0);
++    setUnchangedCount(0);
+ 
+     const results: ForgedLootItem[] = [];
+     const failed: string[] = [];
+     let gpsCount = 0;
++    let unchanged = 0;
+ 
+     for (let i = 0; i < files.length; i++) {
+       const file = files[i];
+@@ -118,6 +146,7 @@ export function ImageResizeWorkspace() {
+         if (hadGps) gpsCount += 1;
+         const resized =
+           forged.width !== forged.sourceWidth || forged.height !== forged.sourceHeight;
++        if (!resized) unchanged += 1;
+ 
+         results.push({
+           id: `${file.name}-${Date.now()}-${i}`,
+@@ -143,6 +172,7 @@ export function ImageResizeWorkspace() {
+ 
+     setErrors(failed);
+     setGpsCleaned(gpsCount);
++    setUnchangedCount(unchanged);
+     setLootItems(results);
+     setIsCrafting(false);
+     if (results.length > 0) playLevelUp();
+@@ -204,6 +234,32 @@ export function ImageResizeWorkspace() {
+           </div>
+           <p className="text-[11px] text-[#a7b1c1]">{MODES.find((m) => m.key === mode)?.hint}</p>
+ 
++          {firstSize && (
++            <div className="bg-[#272937] border-2 border-[#36384a] px-3 py-2 text-xs sm:text-sm text-white">
++              {(() => {
++                const t = validate() ? null : resolveSize(firstSize.width, firstSize.height);
++                const w = t ? Math.max(1, Math.round(t.width)) : null;
++                const h = t ? Math.max(1, Math.round(t.height)) : null;
++                const same = w === firstSize.width && h === firstSize.height;
++                return (
++                  <>
++                    ภาพแรก <strong>{firstSize.width}×{firstSize.height}px</strong>
++                    {w && h && (
++                      <>
++                        {' '}→ ผลลัพธ์ <strong className={same ? 'text-[#ffd780]' : 'text-[#99ff88]'}>{w}×{h}px</strong>
++                      </>
++                    )}
++                    {same && (
++                      <span className="block text-[11px] text-[#ffd780] mt-1">
++                        ⚠️ ค่าที่ตั้งไว้ไม่ทำให้ภาพเปลี่ยนขนาด ลองลดค่าลง หรือติ๊ก &quot;ขยายภาพได้&quot; / ใช้โหมดตามเปอร์เซ็นต์
++                      </span>
++                    )}
++                  </>
++                );
++              })()}
++            </div>
++          )}
++
+           {mode === 'fit' && (
+             <div className="space-y-3">
+               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+@@ -215,8 +271,8 @@ export function ImageResizeWorkspace() {
+                     id="max-w"
+                     type="number"
+                     min={0}
+-                    value={maxWidth}
+-                    onChange={(e) => setMaxWidth(Math.max(0, Number(e.target.value)))}
++                    value={maxWidthText}
++                    onChange={(e) => setMaxWidthText(e.target.value)}
+                     className={numberInput}
+                   />
+                 </div>
+@@ -228,8 +284,9 @@ export function ImageResizeWorkspace() {
+                     id="max-h"
+                     type="number"
+                     min={0}
+-                    value={maxHeight}
+-                    onChange={(e) => setMaxHeight(Math.max(0, Number(e.target.value)))}
++                    value={maxHeightText}
++                    placeholder="ไม่จำกัด"
++                    onChange={(e) => setMaxHeightText(e.target.value)}
+                     className={numberInput}
+                   />
+                 </div>
+@@ -242,7 +299,7 @@ export function ImageResizeWorkspace() {
+                     type="button"
+                     onClick={() => {
+                       playClick();
+-                      setMaxWidth(p);
++                      setMaxWidthText(String(p));
+                     }}
+                     className="pixel-btn-secondary px-2.5 py-1 text-[11px] font-bold"
+                   >
+@@ -250,6 +307,15 @@ export function ImageResizeWorkspace() {
+                   </button>
+                 ))}
+               </div>
++              <label className="flex items-center gap-2 text-xs sm:text-sm text-white cursor-pointer">
++                <input
++                  type="checkbox"
++                  checked={allowUpscale}
++                  onChange={(e) => setAllowUpscale(e.target.checked)}
++                  className="w-4 h-4 accent-[#ffd780]"
++                />
++                ขยายภาพได้ ถ้าภาพเล็กกว่าขนาดที่ตั้ง (ภาพอาจเบลอ)
++              </label>
+             </div>
+           )}
+ 
+@@ -284,8 +350,8 @@ export function ImageResizeWorkspace() {
+                   id="exact-w"
+                   type="number"
+                   min={1}
+-                  value={exactWidth}
+-                  onChange={(e) => setExactWidth(Math.max(0, Number(e.target.value)))}
++                  value={exactWidthText}
++                  onChange={(e) => setExactWidthText(e.target.value)}
+                   className={numberInput}
+                 />
+               </div>
+@@ -297,8 +363,8 @@ export function ImageResizeWorkspace() {
+                   id="exact-h"
+                   type="number"
+                   min={1}
+-                  value={exactHeight}
+-                  onChange={(e) => setExactHeight(Math.max(0, Number(e.target.value)))}
++                  value={exactHeightText}
++                  onChange={(e) => setExactHeightText(e.target.value)}
+                   className={numberInput}
+                 />
+               </div>
+@@ -362,6 +428,13 @@ export function ImageResizeWorkspace() {
+ 
+       {isCrafting && <PixelProgressBar progress={progress} />}
+ 
++      {!isCrafting && lootItems.length > 0 && unchangedCount > 0 && (
++        <ToolNotice>
++          {unchangedCount} ไฟล์ไม่ถูกเปลี่ยนขนาด เพราะเล็กกว่าที่ตั้งไว้อยู่แล้ว (ล้าง EXIF ให้แล้วเท่านั้น)
++          ลองลดค่าความกว้าง/สูง ติ๊ก &quot;ขยายภาพได้&quot; หรือใช้โหมดตามเปอร์เซ็นต์
++        </ToolNotice>
++      )}
++
+       {!isCrafting && lootItems.length > 0 && gpsCleaned > 0 && (
+         <ToolNotice tone="info">
+           พบพิกัด GPS ในรูป {gpsCleaned} ไฟล์ และถูกลบออกจากไฟล์ใหม่เรียบร้อยแล้ว
+diff --git a/components/tools/PdfCompressWorkspace.tsx b/components/tools/PdfCompressWorkspace.tsx
+index d0187c0..8eac852 100644
+--- a/components/tools/PdfCompressWorkspace.tsx
++++ b/components/tools/PdfCompressWorkspace.tsx
+@@ -46,15 +46,20 @@ async function compressPdfByRasterizing(
+   // โหลด pdfjs-dist เฉพาะฝั่ง Client
+   const pdfjsLib = await import('pdfjs-dist');
+   if (typeof window !== 'undefined' && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
+-    // Bundled with the site (no CDN needed)
+-    pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+-      'pdfjs-dist/build/pdf.worker.min.mjs',
+-      import.meta.url
+-    ).toString();
++    // A plain static file copied to /public/pdfjs by scripts/copy-ffmpeg-core.mjs
++    pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs';
+   }
+ 
+   const arrayBuffer = await file.arrayBuffer();
+-  const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
++  const loadingTask = pdfjsLib.getDocument({
++    data: arrayBuffer,
++    // Data files for fonts, CJK/Thai character maps and JPEG2000/JBIG2 images
++    cMapUrl: '/pdfjs/cmaps/',
++    cMapPacked: true,
++    standardFontDataUrl: '/pdfjs/standard_fonts/',
++    wasmUrl: '/pdfjs/wasm/',
++    iccUrl: '/pdfjs/iccs/',
++  });
+   const srcPdf = await loadingTask.promise;
+   const outPdf = await PDFDocument.create();
+ 
+diff --git a/components/tools/VideoCompressWorkspace.tsx b/components/tools/VideoCompressWorkspace.tsx
+index 2fdd2fd..37652be 100644
+--- a/components/tools/VideoCompressWorkspace.tsx
++++ b/components/tools/VideoCompressWorkspace.tsx
+@@ -1,15 +1,26 @@
+ 'use client';
+ 
+-import React, { useState, useEffect } from 'react';
+-import { fetchFile } from '@ffmpeg/util';
++import React, { useState, useEffect, useRef } from 'react';
+ import { PixelDropzone } from '@/components/ui/PixelDropzone';
+ import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
+ import { ForgedLootItem } from '@/components/ui/LootCard';
+ import { ForgeResults } from '@/components/ui/ForgeResults';
+ import { useSound } from '@/components/context/SoundContext';
+-import { getFfmpeg, resetFfmpeg, setFfmpegProgressHandler } from '@/lib/ffmpegLoader';
+-
+-const MAX_VIDEO_BYTES = 250 * 1024 * 1024; // แนะนำไม่เกิน 250MB ป้องกัน RAM เบราว์เซอร์เต็ม
++import { LargeVideoNotice } from '@/components/ui/LargeVideoNotice';
++import { formatBytes } from '@/lib/formatBytes';
++import {
++  MAX_VIDEO_BYTES,
++  MAX_VIDEO_LABEL,
++  clearFfmpegLog,
++  etaText,
++  explainMemoryError,
++  getFfmpeg,
++  getFfmpegLog,
++  isTerminatedError,
++  mountInputFile,
++  resetFfmpeg,
++  setFfmpegProgressHandler,
++} from '@/lib/ffmpegLoader';
+ 
+ export function VideoCompressWorkspace() {
+   const [files, setFiles] = useState<File[]>([]);
+@@ -18,6 +29,8 @@ export function VideoCompressWorkspace() {
+   const [isCrafting, setIsCrafting] = useState<boolean>(false);
+   const [progress, setProgress] = useState<number>(0);
+   const [statusText, setStatusText] = useState<string>('');
++  const [detailText, setDetailText] = useState<string>('');
++  const cancelledRef = useRef(false);
+   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+   const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
+ 
+@@ -34,9 +47,9 @@ export function VideoCompressWorkspace() {
+   const handleFilesSelected = (incoming: File[]) => {
+     setErrorMsg(null);
+     const validVideos = incoming.filter((f) => {
+-      if (!f.type.startsWith('video/')) return false;
++      if (!f.type.startsWith('video/') && !/\.(mp4|mov|mkv|webm|avi|m4v)$/i.test(f.name)) return false;
+       if (f.size > MAX_VIDEO_BYTES) {
+-        setErrorMsg(`ไฟล์ "${f.name}" มีขนาดเกิน 250MB อาจทำให้เบราว์เซอร์ค้าง`);
++        setErrorMsg(`ไฟล์ "${f.name}" (${formatBytes(f.size)}) ใหญ่เกิน ${MAX_VIDEO_LABEL} ที่รองรับ`);
+         return false;
+       }
+       return true;
+@@ -51,25 +64,33 @@ export function VideoCompressWorkspace() {
+     playHammer();
+     setIsCrafting(true);
+     setProgress(2);
++    setDetailText('');
+     setLootItems([]);
++    cancelledRef.current = false;
++    const startedAt = performance.now();
++    let mounted: Awaited<ReturnType<typeof mountInputFile>> | null = null;
+ 
+     try {
+       const ffmpeg = await getFfmpeg(setStatusText);
+-      setFfmpegProgressHandler((ratio) => setProgress(Math.max(2, Math.round(ratio * 100))));
+       const results: ForgedLootItem[] = [];
+ 
+       for (let i = 0; i < files.length; i++) {
+         const file = files[i];
+         setStatusText(`กำลังหลอมวิดีโอ (${i + 1}/${files.length}): ${file.name}`);
+ 
+-        const extMatch = file.name.match(/\.[^/.]+$/);
+-        const inputExt = extMatch ? extMatch[0] : '.mp4';
+-        const inputName = `input_${i}${inputExt}`;
+         const outputNameInternal = `output_${i}.mp4`;
+ 
+-        await ffmpeg.writeFile(inputName, await fetchFile(file));
++        setFfmpegProgressHandler((ratio) => {
++          const overall = (i + ratio) / files.length;
++          setProgress(Math.max(2, Math.round(overall * 100)));
++          setDetailText(etaText(startedAt, overall));
++        });
++        clearFfmpegLog();
++
++        // Read the file from disk piece by piece (no full copy in memory)
++        mounted = await mountInputFile(ffmpeg, file, String(i));
+ 
+-        const args = ['-i', inputName, '-c:v', 'libx264', '-crf', String(crf), '-preset', 'fast'];
++        const args = ['-i', mounted.path, '-c:v', 'libx264', '-crf', String(crf), '-preset', 'fast'];
+ 
+         if (maxWidth > 0) {
+           // ย่อความกว้างตามสัดส่วนและให้หารด้วย 2 ลงตัวตามข้อกำหนด H.264
+@@ -78,7 +99,8 @@ export function VideoCompressWorkspace() {
+ 
+         args.push('-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', outputNameInternal);
+ 
+-        await ffmpeg.exec(args);
++        const exitCode = await ffmpeg.exec(args);
++        if (exitCode !== 0) throw new Error(`ffmpeg exit code ${exitCode}`);
+         playHammer();
+ 
+         const data = await ffmpeg.readFile(outputNameInternal);
+@@ -112,7 +134,8 @@ export function VideoCompressWorkspace() {
+           });
+         }
+ 
+-        await ffmpeg.deleteFile(inputName).catch(() => {});
++        await mounted.release();
++        mounted = null;
+         await ffmpeg.deleteFile(outputNameInternal).catch(() => {});
+       }
+ 
+@@ -121,14 +144,27 @@ export function VideoCompressWorkspace() {
+       playLevelUp();
+     } catch (err) {
+       console.error(err);
++      const memoryMessage = explainMemoryError(getFfmpegLog(), err);
+       resetFfmpeg();
+-      setErrorMsg('ย่อวิดีโอไม่สำเร็จ ลองใช้ไฟล์ที่เล็กลง หรือรีเฟรชหน้าแล้วลองใหม่อีกครั้ง');
++      if (cancelledRef.current || isTerminatedError(err)) {
++        setErrorMsg('ยกเลิกงานแล้ว');
++      } else {
++        setErrorMsg(
++          memoryMessage ?? 'ย่อวิดีโอไม่สำเร็จ ไฟล์อาจเสียหายหรือใช้โคเดกที่ไม่รองรับ ลองรีเฟรชหน้าแล้วลองใหม่อีกครั้ง'
++        );
++      }
+     } finally {
++      await mounted?.release();
+       setFfmpegProgressHandler(null);
+       setIsCrafting(false);
+     }
+   };
+ 
++  const handleCancel = () => {
++    cancelledRef.current = true;
++    resetFfmpeg(); // stops the running job
++  };
++
+   return (
+     <div className="space-y-6">
+       <div className="rpg-panel p-5 sm:p-6">
+@@ -144,13 +180,13 @@ export function VideoCompressWorkspace() {
+           🎬 ย่อขนาดวิดีโอ (Compress Video)
+         </h1>
+         <p className="text-sm text-[#a7b1c1] mt-1">
+-          บีบอัดไฟล์วิดีโอเป็น MP4 (H.264/AAC) บนเบราว์เซอร์โดยไม่ส่งขึ้นเซิร์ฟเวอร์ (แนะนำขนาดไม่เกิน 250MB ต่อไฟล์)
++          บีบอัดไฟล์วิดีโอเป็น MP4 (H.264/AAC) บนเบราว์เซอร์โดยไม่ส่งขึ้นเซิร์ฟเวอร์ (รองรับไฟล์ใหญ่สูงสุด {MAX_VIDEO_LABEL} ต่อไฟล์)
+         </p>
+       </div>
+ 
+       <PixelDropzone
+         accept="video/*"
+-        acceptLabel="MP4, WebM, MOV (Max 250MB)"
++        acceptLabel={`MP4, WebM, MOV (สูงสุด ${MAX_VIDEO_LABEL})`}
+         files={files}
+         onFilesSelected={handleFilesSelected}
+         onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
+@@ -231,7 +267,16 @@ export function VideoCompressWorkspace() {
+         </button>
+       </div>
+ 
+-      {isCrafting && <PixelProgressBar progress={progress} statusText={statusText} />}
++      <LargeVideoNotice files={files} />
++
++      {isCrafting && (
++        <PixelProgressBar
++          progress={progress}
++          statusText={statusText}
++          detailText={detailText}
++          onCancel={handleCancel}
++        />
++      )}
+ 
+       {!isCrafting && <ForgeResults items={lootItems} zipName="pixelforgeth_compressed_videos.zip" />}
+     </div>
+diff --git a/components/tools/VideoConvertWorkspace.tsx b/components/tools/VideoConvertWorkspace.tsx
+index 0dc101b..491e88f 100644
+--- a/components/tools/VideoConvertWorkspace.tsx
++++ b/components/tools/VideoConvertWorkspace.tsx
+@@ -1,7 +1,6 @@
+ 'use client';
+ 
+-import React, { useEffect, useState } from 'react';
+-import { fetchFile } from '@ffmpeg/util';
++import React, { useEffect, useRef, useState } from 'react';
+ import { PixelDropzone } from '@/components/ui/PixelDropzone';
+ import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
+ import { ForgedLootItem } from '@/components/ui/LootCard';
+@@ -9,10 +8,18 @@ import { ForgeResults } from '@/components/ui/ForgeResults';
+ import { ToolHeader } from '@/components/ui/ToolHeader';
+ import { ToolNotice } from '@/components/ui/ToolNotice';
+ import { useSound } from '@/components/context/SoundContext';
++import { LargeVideoNotice } from '@/components/ui/LargeVideoNotice';
++import { formatBytes } from '@/lib/formatBytes';
+ import {
++  MAX_VIDEO_BYTES,
++  MAX_VIDEO_LABEL,
+   clearFfmpegLog,
++  etaText,
++  explainMemoryError,
+   getFfmpeg,
+   getFfmpegLog,
++  isTerminatedError,
++  mountInputFile,
+   resetFfmpeg,
+   setFfmpegProgressHandler,
+ } from '@/lib/ffmpegLoader';
+@@ -20,13 +27,14 @@ import { baseName, fileExt } from '@/lib/imageForge';
+ 
+ type ConvertTarget = 'mp3' | 'gif';
+ 
+-const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
+ const MAX_GIF_SECONDS = 20;
+ const GIF_WIDTHS = [240, 320, 480, 640];
+ const GIF_FPS = [8, 10, 12, 15];
+ const MP3_BITRATES = [96, 128, 192, 256, 320];
+ 
+-function explainError(log: string): string {
++function explainError(log: string, err?: unknown): string {
++  const memory = explainMemoryError(log, err);
++  if (memory) return memory;
+   if (/does not contain any stream|Stream map .* matches no streams/i.test(log)) {
+     return 'วิดีโอนี้ไม่มีแทร็กเสียง จึงสกัดเป็น MP3 ไม่ได้';
+   }
+@@ -47,6 +55,8 @@ export function VideoConvertWorkspace() {
+   const [isCrafting, setIsCrafting] = useState(false);
+   const [progress, setProgress] = useState(0);
+   const [statusText, setStatusText] = useState('');
++  const [detailText, setDetailText] = useState('');
++  const cancelledRef = useRef(false);
+   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+   const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
+ 
+@@ -66,7 +76,7 @@ export function VideoConvertWorkspace() {
+       const isVideo = f.type.startsWith('video/') || /\.(mp4|webm|mov|mkv|avi)$/i.test(f.name);
+       if (!isVideo) return false;
+       if (f.size > MAX_VIDEO_BYTES) {
+-        setErrorMsg(`ไฟล์ "${f.name}" ใหญ่เกิน 250MB อาจทำให้เบราว์เซอร์ค้าง`);
++        setErrorMsg(`ไฟล์ "${f.name}" (${formatBytes(f.size)}) ใหญ่เกิน ${MAX_VIDEO_LABEL} ที่รองรับ`);
+         return false;
+       }
+       return true;
+@@ -86,7 +96,11 @@ export function VideoConvertWorkspace() {
+     playHammer();
+     setIsCrafting(true);
+     setProgress(2);
++    setDetailText('');
+     setLootItems([]);
++    cancelledRef.current = false;
++    const startedAt = performance.now();
++    let mounted: Awaited<ReturnType<typeof mountInputFile>> | null = null;
+ 
+     const results: ForgedLootItem[] = [];
+     const failed: string[] = [];
+@@ -98,17 +112,19 @@ export function VideoConvertWorkspace() {
+         const file = files[i];
+         setStatusText(`กำลังหลอม (${i + 1}/${files.length}): ${file.name}`);
+         setProgress(Math.round((i / files.length) * 100));
+-        setFfmpegProgressHandler((ratio) =>
+-          setProgress(Math.round(((i + ratio) / files.length) * 100))
+-        );
++        setFfmpegProgressHandler((ratio) => {
++          const overall = (i + ratio) / files.length;
++          setProgress(Math.round(overall * 100));
++          setDetailText(etaText(startedAt, overall));
++        });
+         clearFfmpegLog();
+ 
+-        const ext = fileExt(file.name) || 'mp4';
+-        const inputName = `convert_in_${i}.${ext}`;
+         const outputInternal = `convert_out_${i}.${target}`;
+ 
+         try {
+-          await ffmpeg.writeFile(inputName, await fetchFile(file));
++          // Read the file from disk piece by piece (no full copy in memory)
++          mounted = await mountInputFile(ffmpeg, file, String(i));
++          const inputName = mounted.path;
+ 
+           const args =
+             target === 'mp3'
+@@ -149,14 +165,16 @@ export function VideoConvertWorkspace() {
+           playHammer();
+         } catch (err) {
+           console.error(err);
+-          failed.push(`${file.name}: ${explainError(getFfmpegLog())}`);
++          if (cancelledRef.current || isTerminatedError(err)) throw err;
++          failed.push(`${file.name}: ${explainError(getFfmpegLog(), err)}`);
+           // the engine may be in a bad state after an error, start fresh next time
+           resetFfmpeg();
+           if (i < files.length - 1) {
+             ffmpeg = await getFfmpeg(setStatusText);
+           }
+         } finally {
+-          await ffmpeg.deleteFile(inputName).catch(() => {});
++          await mounted?.release();
++          mounted = null;
+           await ffmpeg.deleteFile(outputInternal).catch(() => {});
+         }
+       }
+@@ -168,13 +186,22 @@ export function VideoConvertWorkspace() {
+     } catch (err) {
+       console.error(err);
+       resetFfmpeg();
+-      setErrorMsg('โหลดเอนจิน FFmpeg ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วรีเฟรชหน้าอีกครั้ง');
++      if (cancelledRef.current || isTerminatedError(err)) {
++        setErrorMsg('ยกเลิกงานแล้ว');
++      } else {
++        setErrorMsg('โหลดเอนจิน FFmpeg ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วรีเฟรชหน้าอีกครั้ง');
++      }
+     } finally {
+       setFfmpegProgressHandler(null);
+       setIsCrafting(false);
+     }
+   };
+ 
++  const handleCancel = () => {
++    cancelledRef.current = true;
++    resetFfmpeg(); // stops the running job
++  };
++
+   const numberInput =
+     'w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none';
+   const selectInput = numberInput;
+@@ -192,7 +219,7 @@ export function VideoConvertWorkspace() {
+ 
+       <PixelDropzone
+         accept="video/*,.mkv,.avi"
+-        acceptLabel="MP4, WebM, MOV (ไม่เกิน 250MB)"
++        acceptLabel={`MP4, WebM, MOV (สูงสุด ${MAX_VIDEO_LABEL})`}
+         files={files}
+         onFilesSelected={handleFilesSelected}
+         onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
+@@ -337,7 +364,16 @@ export function VideoConvertWorkspace() {
+         </button>
+       </div>
+ 
+-      {isCrafting && <PixelProgressBar progress={progress} statusText={statusText} />}
++      <LargeVideoNotice files={files} />
++
++      {isCrafting && (
++        <PixelProgressBar
++          progress={progress}
++          statusText={statusText}
++          detailText={detailText}
++          onCancel={handleCancel}
++        />
++      )}
+ 
+       {!isCrafting && (
+         <ForgeResults
+diff --git a/components/ui/ForgeSummary.tsx b/components/ui/ForgeSummary.tsx
+index 4bd9894..3265226 100644
+--- a/components/ui/ForgeSummary.tsx
++++ b/components/ui/ForgeSummary.tsx
+@@ -88,7 +88,7 @@ export function ForgeSummary({
+             <>
+               ก่อน <strong className="text-white">{formatBytes(totalIn)}</strong> → หลัง{' '}
+               <strong style={{ color }}>{formatBytes(totalOut)}</strong>
+-              {!reduced && totalOut > totalIn && ' (ไฟล์ใหม่ใหญ่ขึ้นเล็กน้อยตามธรรมชาติของงานนี้)'}
++              {!reduced && totalOut > totalIn && ' (ไฟล์ผลลัพธ์ใหญ่กว่าต้นฉบับ)'}
+             </>
+           ) : (
+             <>
+diff --git a/components/ui/LargeVideoNotice.tsx b/components/ui/LargeVideoNotice.tsx
+new file mode 100644
+index 0000000..aa6ba99
+--- /dev/null
++++ b/components/ui/LargeVideoNotice.tsx
+@@ -0,0 +1,18 @@
++import React from 'react';
++import { formatBytes } from '@/lib/formatBytes';
++import { LARGE_VIDEO_BYTES } from '@/lib/ffmpegLoader';
++import { ToolNotice } from '@/components/ui/ToolNotice';
++
++/** Shown when a chosen video is big, so nobody is surprised by the waiting time. */
++export function LargeVideoNotice({ files }: { files: File[] }) {
++  const biggest = files.reduce((max, f) => Math.max(max, f.size), 0);
++  if (biggest < LARGE_VIDEO_BYTES) return null;
++
++  return (
++    <ToolNotice tone="info">
++      ไฟล์ใหญ่ ({formatBytes(biggest)}): ระบบอ่านไฟล์จากดิสก์ทีละส่วนจึงไม่กิน RAM แต่การประมวลผลในเบราว์เซอร์ช้ากว่าโปรแกรมบนเครื่อง
++      หลายเท่า อาจใช้เวลาเป็นชั่วโมง กรุณาเปิดแท็บนี้ทิ้งไว้และอย่าให้เครื่องเข้าโหมดสลีป
++      หากต้องการเร็วที่สุด ให้ใช้ &quot;ตัดวิดีโอแบบเร็ว&quot; หรือสกัดเสียง MP3 เพราะไม่ต้องเข้ารหัสภาพใหม่
++    </ToolNotice>
++  );
++}
+diff --git a/components/ui/PixelProgressBar.tsx b/components/ui/PixelProgressBar.tsx
+index 5b72528..82c0251 100644
+--- a/components/ui/PixelProgressBar.tsx
++++ b/components/ui/PixelProgressBar.tsx
+@@ -5,6 +5,10 @@ import React from 'react';
+ interface PixelProgressBarProps {
+   progress: number; // 0 - 100
+   statusText?: string;
++  /** Small text under the bar, for example the time left. */
++  detailText?: string;
++  /** Shows a Cancel button for long jobs. */
++  onCancel?: () => void;
+ }
+ 
+ const FLAVOR_TEXTS = [
+@@ -21,7 +25,7 @@ function heatColor(position: number): string {
+   return '#99ff88';
+ }
+ 
+-export function PixelProgressBar({ progress, statusText }: PixelProgressBarProps) {
++export function PixelProgressBar({ progress, statusText, detailText, onCancel }: PixelProgressBarProps) {
+   const clamped = Math.max(0, Math.min(100, Math.round(progress)));
+   const totalSegments = 20;
+   const filledSegments = Math.round((clamped / 100) * totalSegments);
+@@ -64,6 +68,21 @@ export function PixelProgressBar({ progress, statusText }: PixelProgressBarProps
+           );
+         })}
+       </div>
++
++      {(detailText || onCancel) && (
++        <div className="flex flex-wrap items-center justify-between gap-3 mt-3">
++          <span className="text-xs text-[#a7b1c1]">{detailText}</span>
++          {onCancel && (
++            <button
++              type="button"
++              onClick={onCancel}
++              className="pixel-btn-secondary px-3 py-1.5 text-xs font-bold text-[#ff8a4c]"
++            >
++              ✖ ยกเลิก
++            </button>
++          )}
++        </div>
++      )}
+     </div>
+   );
+ }
+diff --git a/lib/ffmpegLoader.ts b/lib/ffmpegLoader.ts
+index 35c3abc..f1b38dc 100644
+--- a/lib/ffmpegLoader.ts
++++ b/lib/ffmpegLoader.ts
+@@ -1,6 +1,7 @@
+ 'use client';
+ 
+ import { FFmpeg } from '@ffmpeg/ffmpeg';
++import type { FFFSType } from '@ffmpeg/ffmpeg';
+ import { toBlobURL } from '@ffmpeg/util';
+ 
+ // The engine is copied to /public/ffmpeg by scripts/copy-ffmpeg-core.mjs.
+@@ -93,3 +94,78 @@ export function resetFfmpeg() {
+   instance = null;
+   loading = null;
+ }
++
++/** Biggest video we accept. The file is read from disk piece by piece, not loaded into RAM. */
++export const MAX_VIDEO_BYTES = 10 * 1024 * 1024 * 1024; // 10 GB
++export const MAX_VIDEO_LABEL = '10GB';
++/** From this size on we warn the user that the job will take a long time. */
++export const LARGE_VIDEO_BYTES = 1024 * 1024 * 1024; // 1 GB
++
++export interface MountedInput {
++  /** Path to give to FFmpeg with -i */
++  path: string;
++  /** Detach the file when the job is finished. Safe to call more than once. */
++  release: () => Promise<void>;
++}
++
++/**
++ * Lets FFmpeg read the user's file directly from disk (WORKERFS) instead of copying
++ * the whole file into memory first. This is what makes multi-GB inputs possible.
++ */
++export async function mountInputFile(
++  ffmpeg: FFmpeg,
++  file: File,
++  slot: string
++): Promise<MountedInput> {
++  const dir = `/in_${slot}`;
++  const extMatch = file.name.match(/\.[a-zA-Z0-9]{1,5}$/);
++  const safeName = `input${extMatch ? extMatch[0].toLowerCase() : '.mp4'}`;
++  // A plain ASCII name avoids trouble with Thai or special characters in file names.
++  // new File([file]) only points to the same data, so nothing is copied.
++  const renamed = new File([file], safeName, { type: file.type });
++
++  await ffmpeg.createDir(dir);
++  // 'WORKERFS' is the enum value; the enum itself is not exported at runtime by the package.
++  await ffmpeg.mount('WORKERFS' as FFFSType, { files: [renamed] }, dir);
++
++  let released = false;
++  return {
++    path: `${dir}/${safeName}`,
++    release: async () => {
++      if (released) return;
++      released = true;
++      await ffmpeg.unmount(dir).catch(() => {});
++      await ffmpeg.deleteDir(dir).catch(() => {});
++    },
++  };
++}
++
++/** A clear Thai message when FFmpeg ran out of browser memory, otherwise null. */
++export function explainMemoryError(log: string, err?: unknown): string | null {
++  const text = `${log}\n${err instanceof Error ? `${err.name} ${err.message}` : ''}`;
++  if (/out of memory|cannot enlarge memory|memory access out of bounds|RangeError|Array buffer allocation failed|OOM/i.test(text)) {
++    return 'หน่วยความจำของเบราว์เซอร์ไม่พอสำหรับไฟล์ผลลัพธ์ (เอนจินเก็บไฟล์ผลลัพธ์ไว้ใน RAM ได้ราว 1.5-2GB ส่วนไฟล์ต้นฉบับใหญ่แค่ไหนก็ได้) ลองตัดให้สั้นลง ลดความกว้างวิดีโอ หรือเพิ่มค่า CRF แล้วลองใหม่';
++  }
++  return null;
++}
++
++/** True when the error comes from the user pressing Cancel (FFmpeg.terminate). */
++export function isTerminatedError(err: unknown): boolean {
++  return err instanceof Error && /terminate/i.test(err.message);
++}
++
++export function formatDuration(totalSeconds: number): string {
++  const s = Math.max(0, Math.round(totalSeconds));
++  const h = Math.floor(s / 3600);
++  const m = Math.floor((s % 3600) / 60);
++  if (h > 0) return `${h} ชม. ${m} นาที`;
++  if (m > 0) return `${m} นาที ${s % 60} วินาที`;
++  return `${s} วินาที`;
++}
++
++/** "เหลือประมาณ ..." from how long the job has run and how far it got (0 to 1). */
++export function etaText(startedAtMs: number, ratio: number): string {
++  if (ratio < 0.02 || ratio >= 1) return '';
++  const elapsed = (performance.now() - startedAtMs) / 1000;
++  return `เหลือประมาณ ${formatDuration((elapsed * (1 - ratio)) / ratio)}`;
++}
+diff --git a/lib/formatBytes.ts b/lib/formatBytes.ts
+index d96ceab..9e4df1b 100644
+--- a/lib/formatBytes.ts
++++ b/lib/formatBytes.ts
+@@ -2,7 +2,7 @@ export function formatBytes(bytes: number, decimals = 2): string {
+   if (bytes === 0) return '0 B';
+   const k = 1024;
+   const dm = decimals < 0 ? 0 : decimals;
+-  const sizes = ['B', 'KB', 'MB', 'GB'];
++  const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+   const i = Math.floor(Math.log(bytes) / Math.log(k));
+   return `${parseFloat((bytes / Math.pow(k, i)).toFixed(dm))} ${sizes[i]}`;
+ }
+diff --git a/lib/imageForge.ts b/lib/imageForge.ts
+index ad31b38..844348a 100644
+--- a/lib/imageForge.ts
++++ b/lib/imageForge.ts
+@@ -127,3 +127,15 @@ export async function forgeImage(
+     release();
+   }
+ }
++
++/** Width and height of an image file, or null if the browser cannot open it. */
++export async function readImageSize(file: File): Promise<{ width: number; height: number } | null> {
++  try {
++    const { img, release } = await loadImage(file);
++    const size = { width: img.naturalWidth || img.width, height: img.naturalHeight || img.height };
++    release();
++    return size;
++  } catch {
++    return null;
++  }
++}
+diff --git a/scripts/copy-ffmpeg-core.mjs b/scripts/copy-ffmpeg-core.mjs
+index b9b5533..c663208 100644
+--- a/scripts/copy-ffmpeg-core.mjs
++++ b/scripts/copy-ffmpeg-core.mjs
+@@ -20,3 +20,23 @@ mkdirSync(DEST, { recursive: true });
+ for (const file of CORE_FILES) cpSync(`${SRC}/${file}`, `${DEST}/${file}`);
+ for (const file of WORKER_FILES) cpSync(`${WORKER_SRC}/${file}`, `${DEST}/${file}`);
+ console.log(`[copy-ffmpeg-core] copied engine + worker -> ${DEST}`);
++
++// ---- pdf.js (PDF compress tool) ----
++// Same idea: serve the worker and its data files as plain static files from /public/pdfjs.
++// This avoids the bundler trick `new URL(..., import.meta.url)`, which fails in some
++// Next.js setups with "__webpack_require__.U is not a constructor".
++const PDFJS_SRC = 'node_modules/pdfjs-dist';
++const PDFJS_DEST = 'public/pdfjs';
++
++if (existsSync(PDFJS_SRC)) {
++  mkdirSync(PDFJS_DEST, { recursive: true });
++  cpSync(`${PDFJS_SRC}/build/pdf.worker.min.mjs`, `${PDFJS_DEST}/pdf.worker.min.mjs`);
++  for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) {
++    if (existsSync(`${PDFJS_SRC}/${dir}`)) {
++      cpSync(`${PDFJS_SRC}/${dir}`, `${PDFJS_DEST}/${dir}`, { recursive: true });
++    }
++  }
++  console.log(`[copy-ffmpeg-core] copied pdf.js worker + data -> ${PDFJS_DEST}`);
++} else {
++  console.warn('[copy-ffmpeg-core] pdfjs-dist is not installed yet, skipping.');
++}
