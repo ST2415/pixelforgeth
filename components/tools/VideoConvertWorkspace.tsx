@@ -15,6 +15,7 @@ import {
   MAX_VIDEO_LABEL,
   clearFfmpegLog,
   etaText,
+  explainEngineError,
   explainMemoryError,
   getFfmpeg,
   getFfmpegLog,
@@ -189,7 +190,10 @@ export function VideoConvertWorkspace() {
       if (cancelledRef.current || isTerminatedError(err)) {
         setErrorMsg('ยกเลิกงานแล้ว');
       } else {
-        setErrorMsg('โหลดเอนจิน FFmpeg ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วรีเฟรชหน้าอีกครั้ง');
+        setErrorMsg(
+          explainEngineError(err) ??
+            'โหลดเอนจิน FFmpeg ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วรีเฟรชหน้าอีกครั้ง'
+        );
       }
     } finally {
       setFfmpegProgressHandler(null);

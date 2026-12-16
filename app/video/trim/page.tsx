@@ -13,6 +13,7 @@ import {
   MAX_VIDEO_LABEL,
   clearFfmpegLog,
   etaText,
+  explainEngineError,
   explainMemoryError,
   getFfmpeg,
   getFfmpegLog,
@@ -149,13 +150,15 @@ export default function TrimVideoPage() {
     } catch (err) {
       console.error(err);
       const memoryMessage = explainMemoryError(getFfmpegLog(), err);
+      const engineMessage = explainEngineError(err);
       setFfmpegProgressHandler(null);
       resetFfmpeg();
       if (cancelledRef.current || isTerminatedError(err)) {
         setErrorMsg('ยกเลิกงานแล้ว');
       } else {
         setErrorMsg(
-          memoryMessage ??
+          engineMessage ??
+            memoryMessage ??
             'ตัดวิดีโอไม่สำเร็จ ตรวจสอบว่าช่วงเวลาที่เลือกอยู่ในความยาววิดีโอ หรือลองรีเฟรชหน้าแล้วลองใหม่'
         );
       }

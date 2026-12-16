@@ -2,7 +2,6 @@
 
 import { FFmpeg } from '@ffmpeg/ffmpeg';
 import type { FFFSType } from '@ffmpeg/ffmpeg';
-import { toBlobURL } from '@ffmpeg/util';
 
 // The engine is copied to /public/ffmpeg by scripts/copy-ffmpeg-core.mjs.
 // If the engine copy is missing, we fall back to a CDN (the worker must still be local).
@@ -16,6 +15,53 @@ let loading: Promise<FFmpeg> | null = null;
 let progressHandler: ((ratio: number) => void) | null = null;
 let logLines: string[] = [];
 
+export interface FfmpegStats {
+  frame: number | null;
+  fps: number | null;
+  /** How much of the video FFmpeg has already processed, in seconds */
+  processedSec: number;
+  /** Length of the input in seconds, when FFmpeg knows it */
+  durationSec: number | null;
+  /** 1 = real time, 0.1 = ten times slower than playing the video */
+  speed: number | null;
+}
+
+let jobDurationSec: number | null = null;
+let latestStats: FfmpegStats | null = null;
+let lastRatio = 0;
+
+function toSeconds(h: string, m: string, s: string): number {
+  return Number(h) * 3600 + Number(m) * 60 + Number(s);
+}
+
+/** Reads FFmpeg's own status lines (frame=... time=... speed=...) from its log. */
+function readLogLine(message: string) {
+  const dur = message.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
+  if (dur && jobDurationSec === null) jobDurationSec = toSeconds(dur[1], dur[2], dur[3]);
+
+  const t = message.match(/time=\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
+  if (!t) return;
+
+  const frame = message.match(/frame=\s*(\d+)/);
+  const fps = message.match(/fps=\s*([\d.]+)/);
+  const speed = message.match(/speed=\s*([\d.]+)x/);
+  latestStats = {
+    frame: frame ? Number(frame[1]) : null,
+    fps: fps ? Number(fps[1]) : null,
+    processedSec: toSeconds(t[1], t[2], t[3]),
+    durationSec: jobDurationSec,
+    speed: speed ? Number(speed[1]) : null,
+  };
+
+  // Some videos give no progress events (unknown length). The log still tells us the time.
+  if (progressHandler) {
+    if (jobDurationSec && jobDurationSec > 0) {
+      lastRatio = Math.max(lastRatio, Math.min(1, latestStats.processedSec / jobDurationSec));
+    }
+    progressHandler(lastRatio);
+  }
+}
+
 /** Tell the loader who wants progress updates (0 to 1). Pass null to stop. */
 export function setFfmpegProgressHandler(handler: ((ratio: number) => void) | null) {
   progressHandler = handler;
@@ -28,6 +74,9 @@ export function getFfmpegLog(): string {
 
 export function clearFfmpegLog() {
   logLines = [];
+  jobDurationSec = null;
+  latestStats = null;
+  lastRatio = 0;
 }
 
 // The worker must be a real URL on this site. (A path like "/ffmpeg/worker.js" would be
@@ -36,22 +85,91 @@ function workerUrl(): string {
   return new URL('/ffmpeg/worker.js', window.location.origin).href;
 }
 
+/** The engine could not start. `missing` lists files that were not found on the server. */
+export class FfmpegEngineError extends Error {
+  missing: string[];
+  constructor(message: string, missing: string[] = []) {
+    super(message);
+    this.name = 'FfmpegEngineError';
+    this.missing = missing;
+  }
+}
+
+const ENGINE_LOAD_TIMEOUT_MS = 120_000;
+// The worker is always loaded from this site, so these files must exist in /public/ffmpeg.
+const WORKER_FILES = ['/ffmpeg/worker.js', '/ffmpeg/const.js', '/ffmpeg/errors.js'];
+
+async function fileExists(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+    const type = res.headers.get('content-type') ?? '';
+    return res.ok && !/text\/html/i.test(type);
+  } catch {
+    return false;
+  }
+}
+
+/** Downloads a file and turns it into a blob: address. Fails clearly when the file is missing. */
+async function downloadAsBlobUrl(url: string, mime: string): Promise<string> {
+  const res = await fetch(url);
+  const type = res.headers.get('content-type') ?? '';
+  if (!res.ok || /text\/html/i.test(type)) {
+    throw new Error(`Cannot download ${url} (HTTP ${res.status})`);
+  }
+  return URL.createObjectURL(new Blob([await res.arrayBuffer()], { type: mime }));
+}
+
 async function loadEngine(ffmpeg: FFmpeg, onStatus?: (text: string) => void) {
+  // Without the worker files the browser waits forever and shows no error,
+  // so we check them first and say clearly what is missing.
+  const checks = await Promise.all(WORKER_FILES.map(async (f) => ((await fileExists(f)) ? null : f)));
+  const missingWorker = checks.filter((f): f is string => f !== null);
+  if (missingWorker.length > 0) {
+    throw new FfmpegEngineError('FFmpeg worker files are missing', missingWorker);
+  }
+
   let lastError: unknown = null;
 
   for (const base of ENGINE_SOURCES) {
     try {
       onStatus?.('กำลังปลุกเอนจิน FFmpeg ในเบราว์เซอร์...');
-      const coreURL = await toBlobURL(`${base}/ffmpeg-core.js`, 'text/javascript');
-      const wasmURL = await toBlobURL(`${base}/ffmpeg-core.wasm`, 'application/wasm');
-      await ffmpeg.load({ classWorkerURL: workerUrl(), coreURL, wasmURL });
+      const coreURL = await downloadAsBlobUrl(`${base}/ffmpeg-core.js`, 'text/javascript');
+      const wasmURL = await downloadAsBlobUrl(`${base}/ffmpeg-core.wasm`, 'application/wasm');
+
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          ffmpeg.terminate();
+          reject(new FfmpegEngineError('FFmpeg engine took too long to start'));
+        }, ENGINE_LOAD_TIMEOUT_MS);
+      });
+      try {
+        await Promise.race([ffmpeg.load({ classWorkerURL: workerUrl(), coreURL, wasmURL }), timeout]);
+      } finally {
+        clearTimeout(timer);
+      }
       return;
     } catch (err) {
       console.warn(`[ffmpeg] could not load the engine from ${base}`, err);
       lastError = err;
+      if (err instanceof FfmpegEngineError) break; // a timeout will not get better with another source
     }
   }
-  throw lastError ?? new Error('Cannot load FFmpeg engine');
+
+  if (lastError instanceof FfmpegEngineError) throw lastError;
+  throw new FfmpegEngineError(
+    'FFmpeg engine files are missing',
+    ['/ffmpeg/ffmpeg-core.js', '/ffmpeg/ffmpeg-core.wasm']
+  );
+}
+
+/** A clear Thai message when the engine could not start, otherwise null. */
+export function explainEngineError(err: unknown): string | null {
+  if (!(err instanceof FfmpegEngineError)) return null;
+  if (err.missing.length > 0) {
+    return `ไม่พบไฟล์เอนจินวิดีโอบนเซิร์ฟเวอร์: ${err.missing.join(', ')} — รัน node scripts/copy-ffmpeg-core.mjs (หรือ npm install) แล้วรีสตาร์ต npm run dev จากนั้นรีเฟรชหน้านี้`;
+  }
+  return 'เอนจิน FFmpeg เริ่มทำงานไม่สำเร็จภายใน 2 นาที ตรวจสอบว่ามีไฟล์ใน public/ffmpeg ครบ แล้วรีเฟรชหน้าและลองใหม่';
 }
 
 /** One shared FFmpeg for the whole site. The engine downloads only once. */
@@ -64,11 +182,13 @@ export function getFfmpeg(onStatus?: (text: string) => void): Promise<FFmpeg> {
 
     ffmpeg.on('progress', ({ progress }) => {
       if (!progressHandler || !Number.isFinite(progress)) return;
-      progressHandler(Math.max(0, Math.min(1, progress)));
+      lastRatio = Math.max(lastRatio, Math.max(0, Math.min(1, progress)));
+      progressHandler(lastRatio);
     });
     ffmpeg.on('log', ({ message }) => {
       logLines.push(message);
       if (logLines.length > 40) logLines.shift();
+      readLogLine(message);
     });
 
     await loadEngine(ffmpeg, onStatus);
@@ -163,9 +283,41 @@ export function formatDuration(totalSeconds: number): string {
   return `${s} วินาที`;
 }
 
-/** "เหลือประมาณ ..." from how long the job has run and how far it got (0 to 1). */
+function clock(totalSeconds: number): string {
+  const t = Math.max(0, Math.floor(totalSeconds));
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const sec = String(t % 60).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+}
+
+/** One line that shows FFmpeg is really working, e.g. "เฟรม 1,234 · 2.1 fps · ถึง 0:41 จาก 12:30 · 0.07×". */
+export function statsText(): string {
+  const st = latestStats;
+  if (!st) return '';
+  const parts: string[] = [];
+  if (st.frame !== null) parts.push(`เฟรม ${st.frame.toLocaleString('en-US')}`);
+  if (st.fps !== null) parts.push(`${st.fps} fps`);
+  parts.push(
+    st.durationSec
+      ? `ประมวลผลถึง ${clock(st.processedSec)} จาก ${clock(st.durationSec)}`
+      : `ประมวลผลถึง ${clock(st.processedSec)}`
+  );
+  if (st.speed !== null) parts.push(`ความเร็ว ${st.speed}×`);
+  return parts.join(' · ');
+}
+
+/** "เหลือประมาณ ..." plus the live status line. */
 export function etaText(startedAtMs: number, ratio: number): string {
-  if (ratio < 0.02 || ratio >= 1) return '';
-  const elapsed = (performance.now() - startedAtMs) / 1000;
-  return `เหลือประมาณ ${formatDuration((elapsed * (1 - ratio)) / ratio)}`;
+  const st = latestStats;
+  let eta = '';
+  if (st && st.durationSec && st.speed && st.speed > 0 && ratio < 1) {
+    // FFmpeg's own speed is the most exact guide
+    eta = `เหลือประมาณ ${formatDuration((st.durationSec - st.processedSec) / st.speed)}`;
+  } else if (ratio >= 0.02 && ratio < 1) {
+    const elapsed = (performance.now() - startedAtMs) / 1000;
+    eta = `เหลือประมาณ ${formatDuration((elapsed * (1 - ratio)) / ratio)}`;
+  }
+  const live = statsText();
+  return [eta, live].filter(Boolean).join(' • ');
 }

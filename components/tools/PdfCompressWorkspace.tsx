@@ -83,7 +83,7 @@ async function compressPdfByRasterizing(
   onStepProgress?: (ratio: number) => void
 ): Promise<ForgedLootItem> {
   // โหลด pdfjs-dist เฉพาะฝั่ง Client
-    const pdfjsLib = await import('pdfjs-dist');
+  const pdfjsLib = await import('pdfjs-dist');
   const hasStaticFiles = await preparePdfWorker(pdfjsLib);
 
   const arrayBuffer = await file.arrayBuffer();
@@ -200,7 +200,7 @@ export function PdfCompressWorkspace() {
   const [progress, setProgress] = useState<number>(0);
   const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
   const [failedNames, setFailedNames] = useState<string[]>([]);
-    const [engineFailed, setEngineFailed] = useState<boolean>(false);
+  const [engineFailed, setEngineFailed] = useState<boolean>(false);
 
   const { playClick, playHammer, playLevelUp } = useSound();
 
@@ -219,7 +219,6 @@ export function PdfCompressWorkspace() {
     setProgress(5);
     setLootItems([]);
     setFailedNames([]);
-        setFailedNames([]);
     setEngineFailed(false);
 
     const results: ForgedLootItem[] = [];
@@ -298,7 +297,9 @@ export function PdfCompressWorkspace() {
       )}
 
       {failedNames.length > 0 && !engineFailed && (
-        <ToolNotice>ย่อไฟล์เหล่านี้ไม่สำเร็จ ...</ToolNotice>
+        <ToolNotice>
+          ย่อไฟล์เหล่านี้ไม่สำเร็จ (อาจถูกล็อกรหัสผ่านหรือเสียหาย): {failedNames.join(', ')}
+        </ToolNotice>
       )}
 
       <div className="rpg-window p-5 sm:p-6 space-y-5">
