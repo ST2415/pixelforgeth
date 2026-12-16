@@ -20,3 +20,23 @@ mkdirSync(DEST, { recursive: true });
 for (const file of CORE_FILES) cpSync(`${SRC}/${file}`, `${DEST}/${file}`);
 for (const file of WORKER_FILES) cpSync(`${WORKER_SRC}/${file}`, `${DEST}/${file}`);
 console.log(`[copy-ffmpeg-core] copied engine + worker -> ${DEST}`);
+
+// ---- pdf.js (PDF compress tool) ----
+// Same idea: serve the worker and its data files as plain static files from /public/pdfjs.
+// This avoids the bundler trick `new URL(..., import.meta.url)`, which fails in some
+// Next.js setups with "__webpack_require__.U is not a constructor".
+const PDFJS_SRC = 'node_modules/pdfjs-dist';
+const PDFJS_DEST = 'public/pdfjs';
+
+if (existsSync(PDFJS_SRC)) {
+  mkdirSync(PDFJS_DEST, { recursive: true });
+  cpSync(`${PDFJS_SRC}/build/pdf.worker.min.mjs`, `${PDFJS_DEST}/pdf.worker.min.mjs`);
+  for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) {
+    if (existsSync(`${PDFJS_SRC}/${dir}`)) {
+      cpSync(`${PDFJS_SRC}/${dir}`, `${PDFJS_DEST}/${dir}`, { recursive: true });
+    }
+  }
+  console.log(`[copy-ffmpeg-core] copied pdf.js worker + data -> ${PDFJS_DEST}`);
+} else {
+  console.warn('[copy-ffmpeg-core] pdfjs-dist is not installed yet, skipping.');
+}

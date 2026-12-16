@@ -1,13 +1,26 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { fetchFile } from '@ffmpeg/util';
+import React, { useState, useEffect, useRef } from 'react';
 import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
 import { ForgedLootItem } from '@/components/ui/LootCard';
 import { ForgeResults } from '@/components/ui/ForgeResults';
 import { useSound } from '@/components/context/SoundContext';
-import { getFfmpeg, resetFfmpeg, setFfmpegProgressHandler } from '@/lib/ffmpegLoader';
+import { LargeVideoNotice } from '@/components/ui/LargeVideoNotice';
+import { formatBytes } from '@/lib/formatBytes';
+import {
+  MAX_VIDEO_BYTES,
+  MAX_VIDEO_LABEL,
+  clearFfmpegLog,
+  etaText,
+  explainMemoryError,
+  getFfmpeg,
+  getFfmpegLog,
+  isTerminatedError,
+  mountInputFile,
+  resetFfmpeg,
+  setFfmpegProgressHandler,
+} from '@/lib/ffmpegLoader';
 
 // Containers that can be cut without re-encoding, and their MIME types
 const SAFE_COPY_EXT: Record<string, string> = {
@@ -25,6 +38,8 @@ export default function TrimVideoPage() {
   const [isCrafting, setIsCrafting] = useState<boolean>(false);
   const [progress, setProgress] = useState<number>(0);
   const [statusText, setStatusText] = useState<string>('');
+  const [detailText, setDetailText] = useState<string>('');
+  const cancelledRef = useRef(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lootItem, setLootItem] = useState<ForgedLootItem | null>(null);
 
@@ -40,7 +55,14 @@ export default function TrimVideoPage() {
 
   const handleFilesSelected = (incoming: File[]) => {
     setErrorMsg(null);
-    const validVideos = incoming.filter((f) => f.type.startsWith('video/'));
+    const validVideos = incoming.filter((f) => {
+      if (!f.type.startsWith('video/') && !/\.(mp4|mov|mkv|webm|avi|m4v)$/i.test(f.name)) return false;
+      if (f.size > MAX_VIDEO_BYTES) {
+        setErrorMsg(`ไฟล์ "${f.name}" (${formatBytes(f.size)}) ใหญ่เกิน ${MAX_VIDEO_LABEL} ที่รองรับ`);
+        return false;
+      }
+      return true;
+    });
     setFiles(validVideos.slice(0, 1)); // ตัดทีละ 1 ไฟล์
     setLootItem(null);
   };
@@ -58,16 +80,23 @@ export default function TrimVideoPage() {
     playHammer();
     setIsCrafting(true);
     setProgress(5);
+    setDetailText('');
     setLootItem(null);
+    cancelledRef.current = false;
+    const startedAt = performance.now();
+    let mounted: Awaited<ReturnType<typeof mountInputFile>> | null = null;
 
     try {
       const ffmpeg = await getFfmpeg(setStatusText);
-      setFfmpegProgressHandler((ratio) => setProgress(Math.max(5, Math.round(ratio * 100))));
+      setFfmpegProgressHandler((ratio) => {
+        setProgress(Math.max(5, Math.round(ratio * 100)));
+        setDetailText(etaText(startedAt, ratio));
+      });
+      clearFfmpegLog();
 
       setStatusText('กำลังตัดช่วงเวลาวิดีโอ...');
       const extMatch = file.name.match(/\.[^/.]+$/);
       const inputExt = extMatch ? extMatch[0] : '.mp4';
-      const inputName = `trim_in${inputExt}`;
 
       // Fast mode keeps the original video data, so it also keeps the original container.
       const sourceExt = inputExt.replace('.', '').toLowerCase();
@@ -75,9 +104,10 @@ export default function TrimVideoPage() {
       const outMime = SAFE_COPY_EXT[outExt] ?? 'video/mp4';
       const outputName = `trim_out.${outExt}`;
 
-      await ffmpeg.writeFile(inputName, await fetchFile(file));
+      // Read the file from disk piece by piece (no full copy in memory)
+      mounted = await mountInputFile(ffmpeg, file, '0');
 
-      const timeArgs = ['-ss', String(startSec), '-to', String(endSec), '-i', inputName];
+      const timeArgs = ['-ss', String(startSec), '-to', String(endSec), '-i', mounted.path];
       const codecArgs = fastMode
         ? ['-c', 'copy', '-avoid_negative_ts', 'make_zero']
         : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-c:a', 'aac', '-movflags', '+faststart'];
@@ -95,7 +125,8 @@ export default function TrimVideoPage() {
       const previewUrl = URL.createObjectURL(blob);
       const baseName = file.name.replace(/\.[^/.]+$/, '');
 
-      await ffmpeg.deleteFile(inputName).catch(() => {});
+      await mounted.release();
+      mounted = null;
       await ffmpeg.deleteFile(outputName).catch(() => {});
 
       setProgress(100);
@@ -117,13 +148,26 @@ export default function TrimVideoPage() {
       }, 200);
     } catch (err) {
       console.error(err);
+      const memoryMessage = explainMemoryError(getFfmpegLog(), err);
       setFfmpegProgressHandler(null);
       resetFfmpeg();
-      setErrorMsg(
-        'ตัดวิดีโอไม่สำเร็จ ตรวจสอบว่าช่วงเวลาที่เลือกอยู่ในความยาววิดีโอ หรือลองรีเฟรชหน้าแล้วลองใหม่'
-      );
+      if (cancelledRef.current || isTerminatedError(err)) {
+        setErrorMsg('ยกเลิกงานแล้ว');
+      } else {
+        setErrorMsg(
+          memoryMessage ??
+            'ตัดวิดีโอไม่สำเร็จ ตรวจสอบว่าช่วงเวลาที่เลือกอยู่ในความยาววิดีโอ หรือลองรีเฟรชหน้าแล้วลองใหม่'
+        );
+      }
       setIsCrafting(false);
+    } finally {
+      await mounted?.release();
     }
+  };
+
+  const handleCancel = () => {
+    cancelledRef.current = true;
+    resetFfmpeg(); // stops the running job
   };
 
   return (
@@ -147,7 +191,7 @@ export default function TrimVideoPage() {
 
       <PixelDropzone
         accept="video/*"
-        acceptLabel="MP4, WebM, MOV"
+        acceptLabel={`MP4, WebM, MOV (สูงสุด ${MAX_VIDEO_LABEL})`}
         multiple={false}
         files={files}
         onFilesSelected={handleFilesSelected}
@@ -227,7 +271,16 @@ export default function TrimVideoPage() {
         </button>
       </div>
 
-      {isCrafting && <PixelProgressBar progress={progress} statusText={statusText} />}
+      <LargeVideoNotice files={files} />
+
+      {isCrafting && (
+        <PixelProgressBar
+          progress={progress}
+          statusText={statusText}
+          detailText={detailText}
+          onCancel={handleCancel}
+        />
+      )}
 
       {lootItem && !isCrafting && <ForgeResults items={[lootItem]} />}
     </div>

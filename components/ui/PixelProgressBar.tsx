@@ -5,6 +5,10 @@ import React from 'react';
 interface PixelProgressBarProps {
   progress: number; // 0 - 100
   statusText?: string;
+  /** Small text under the bar, for example the time left. */
+  detailText?: string;
+  /** Shows a Cancel button for long jobs. */
+  onCancel?: () => void;
 }
 
 const FLAVOR_TEXTS = [
@@ -21,7 +25,7 @@ function heatColor(position: number): string {
   return '#99ff88';
 }
 
-export function PixelProgressBar({ progress, statusText }: PixelProgressBarProps) {
+export function PixelProgressBar({ progress, statusText, detailText, onCancel }: PixelProgressBarProps) {
   const clamped = Math.max(0, Math.min(100, Math.round(progress)));
   const totalSegments = 20;
   const filledSegments = Math.round((clamped / 100) * totalSegments);
@@ -64,6 +68,21 @@ export function PixelProgressBar({ progress, statusText }: PixelProgressBarProps
           );
         })}
       </div>
+
+      {(detailText || onCancel) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 mt-3">
+          <span className="text-xs text-[#a7b1c1]">{detailText}</span>
+          {onCancel && (
+            <button
+              type="button"
+              onClick={onCancel}
+              className="pixel-btn-secondary px-3 py-1.5 text-xs font-bold text-[#ff8a4c]"
+            >
+              ✖ ยกเลิก
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

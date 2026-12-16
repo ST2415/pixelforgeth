@@ -37,6 +37,45 @@ async function compressPdfStructureOnly(file: File): Promise<ForgedLootItem> {
   };
 }
 
+type PdfJsModule = typeof import('pdfjs-dist');
+
+const PDF_WORKER_URL = '/pdfjs/pdf.worker.min.mjs';
+let pdfWorkerSetup: Promise<boolean> | null = null;
+
+/**
+ * Gets the pdf.js worker ready. Returns:
+ *  - true  when the static files in /public/pdfjs exist (fast: a real Web Worker, plus
+ *          font and character-map data), or
+ *  - false when they are missing. Then we use the worker code bundled inside the app.
+ *          It needs no extra files, but runs on the main thread, so a very large PDF
+ *          may freeze the page for a moment.
+ */
+function preparePdfWorker(pdfjsLib: PdfJsModule): Promise<boolean> {
+  if (!pdfWorkerSetup) {
+    pdfWorkerSetup = (async () => {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = PDF_WORKER_URL;
+
+      try {
+        const res = await fetch(PDF_WORKER_URL, { method: 'HEAD', cache: 'no-store' });
+        if (res.ok && /javascript/i.test(res.headers.get('content-type') ?? '')) return true;
+      } catch {
+        // network problem: use the bundled worker below
+      }
+
+      // @ts-ignore -- the worker bundle has no type declarations
+      const workerModule = await import('pdfjs-dist/build/pdf.worker.min.mjs');
+      // pdf.js looks for this global and then skips downloading a worker file
+      (globalThis as unknown as { pdfjsWorker?: unknown }).pdfjsWorker = workerModule;
+      return false;
+    })();
+    // If even the fallback failed, allow a fresh try next time
+    pdfWorkerSetup.catch(() => {
+      pdfWorkerSetup = null;
+    });
+  }
+  return pdfWorkerSetup;
+}
+
 async function compressPdfByRasterizing(
   file: File,
   qualityPercent: number,
@@ -44,17 +83,24 @@ async function compressPdfByRasterizing(
   onStepProgress?: (ratio: number) => void
 ): Promise<ForgedLootItem> {
   // โหลด pdfjs-dist เฉพาะฝั่ง Client
-  const pdfjsLib = await import('pdfjs-dist');
-  if (typeof window !== 'undefined' && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
-    // Bundled with the site (no CDN needed)
-    pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-      'pdfjs-dist/build/pdf.worker.min.mjs',
-      import.meta.url
-    ).toString();
-  }
+    const pdfjsLib = await import('pdfjs-dist');
+  const hasStaticFiles = await preparePdfWorker(pdfjsLib);
 
   const arrayBuffer = await file.arrayBuffer();
-  const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
+  const loadingTask = pdfjsLib.getDocument({
+    data: arrayBuffer,
+    // Data files for fonts, CJK/Thai character maps and JPEG2000/JBIG2 images.
+    // They live in /public/pdfjs, so we only point to them when that folder exists.
+    ...(hasStaticFiles
+      ? {
+          cMapUrl: '/pdfjs/cmaps/',
+          cMapPacked: true,
+          standardFontDataUrl: '/pdfjs/standard_fonts/',
+          wasmUrl: '/pdfjs/wasm/',
+          iccUrl: '/pdfjs/iccs/',
+        }
+      : {}),
+  });
   const srcPdf = await loadingTask.promise;
   const outPdf = await PDFDocument.create();
 
@@ -154,6 +200,7 @@ export function PdfCompressWorkspace() {
   const [progress, setProgress] = useState<number>(0);
   const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
   const [failedNames, setFailedNames] = useState<string[]>([]);
+    const [engineFailed, setEngineFailed] = useState<boolean>(false);
 
   const { playClick, playHammer, playLevelUp } = useSound();
 
@@ -172,9 +219,12 @@ export function PdfCompressWorkspace() {
     setProgress(5);
     setLootItems([]);
     setFailedNames([]);
+        setFailedNames([]);
+    setEngineFailed(false);
 
     const results: ForgedLootItem[] = [];
     const failed: string[] = [];
+    let engineProblem = false;
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
@@ -191,6 +241,9 @@ export function PdfCompressWorkspace() {
         playHammer();
       } catch (err) {
         console.error(err);
+        if (err instanceof Error && /worker|dynamically imported module/i.test(err.message)) {
+          engineProblem = true;
+        }
         failed.push(file.name);
       }
       setProgress(Math.round(((i + 1) / files.length) * 100));
@@ -198,6 +251,7 @@ export function PdfCompressWorkspace() {
 
     setTimeout(() => {
       setFailedNames(failed);
+      setEngineFailed(engineProblem);
       setLootItems(results);
       setIsCrafting(false);
       if (results.length > 0) playLevelUp();
@@ -236,10 +290,15 @@ export function PdfCompressWorkspace() {
         accentColor="#7ee4e3"
       />
 
-      {failedNames.length > 0 && (
+      {engineFailed && (
         <ToolNotice>
-          ย่อไฟล์เหล่านี้ไม่สำเร็จ (อาจถูกล็อกรหัสผ่านหรือเสียหาย): {failedNames.join(', ')}
+          โหลดตัวประมวลผล PDF (pdf.js worker) ไม่สำเร็จ ไม่ใช่ปัญหาจากไฟล์ของคุณ
+          ลองรัน <code>node scripts/copy-ffmpeg-core.mjs</code> แล้วรีสตาร์ตเซิร์ฟเวอร์ (<code>npm run dev</code>) จากนั้นรีเฟรชหน้านี้
         </ToolNotice>
+      )}
+
+      {failedNames.length > 0 && !engineFailed && (
+        <ToolNotice>ย่อไฟล์เหล่านี้ไม่สำเร็จ ...</ToolNotice>
       )}
 
       <div className="rpg-window p-5 sm:p-6 space-y-5">

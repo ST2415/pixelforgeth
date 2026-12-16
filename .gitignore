@@ -24,3 +24,4 @@ yarn-error.log*
 next-env.d.ts
 # ffmpeg engine copied by scripts/copy-ffmpeg-core.mjs
 public/ffmpeg/
+public/pdfjs/

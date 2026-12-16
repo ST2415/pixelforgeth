@@ -15,6 +15,7 @@ import {
   OutputMime,
   baseName,
   forgeImage,
+  readImageSize,
   sameFormatMime,
 } from '@/lib/imageForge';
 
@@ -32,11 +33,14 @@ const PRESETS = [3840, 1920, 1280, 800, 400];
 export function ImageResizeWorkspace() {
   const [files, setFiles] = useState<File[]>([]);
   const [mode, setMode] = useState<ResizeMode>('fit');
-  const [maxWidth, setMaxWidth] = useState<number>(1920);
-  const [maxHeight, setMaxHeight] = useState<number>(0);
+  const [maxWidthText, setMaxWidthText] = useState<string>('1920');
+  const [maxHeightText, setMaxHeightText] = useState<string>('');
+  const [allowUpscale, setAllowUpscale] = useState<boolean>(false);
+  const [firstSize, setFirstSize] = useState<{ width: number; height: number } | null>(null);
+  const [unchangedCount, setUnchangedCount] = useState(0);
   const [percent, setPercent] = useState<number>(50);
-  const [exactWidth, setExactWidth] = useState<number>(800);
-  const [exactHeight, setExactHeight] = useState<number>(600);
+  const [exactWidthText, setExactWidthText] = useState<string>('800');
+  const [exactHeightText, setExactHeightText] = useState<string>('600');
   const [format, setFormat] = useState<FormatChoice>('keep');
   const [quality, setQuality] = useState<number>(85);
   const [isCrafting, setIsCrafting] = useState(false);
@@ -60,6 +64,28 @@ export function ImageResizeWorkspace() {
     setFiles((prev) => [...prev, ...images]);
   };
 
+  const toInt = (text: string) => {
+    const n = parseInt(text, 10);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+  const maxWidth = toInt(maxWidthText);
+  const maxHeight = toInt(maxHeightText);
+  const exactWidth = toInt(exactWidthText);
+  const exactHeight = toInt(exactHeightText);
+
+  // Read the size of the first image so we can show a live preview of the result.
+  useEffect(() => {
+    let alive = true;
+    if (files[0]) {
+      readImageSize(files[0]).then((size) => alive && setFirstSize(size));
+    } else {
+      setFirstSize(null);
+    }
+    return () => {
+      alive = false;
+    };
+  }, [files]);
+
   const resolveSize = (w: number, h: number) => {
     if (mode === 'percent') {
       return { width: (w * percent) / 100, height: (h * percent) / 100 };
@@ -70,7 +96,7 @@ export function ImageResizeWorkspace() {
     // fit: shrink to fit the box, never enlarge
     const limitW = maxWidth > 0 ? maxWidth : Infinity;
     const limitH = maxHeight > 0 ? maxHeight : Infinity;
-    const ratio = Math.min(1, limitW / w, limitH / h);
+    const ratio = Math.min(allowUpscale ? Infinity : 1, limitW / w, limitH / h);
     return { width: w * ratio, height: h * ratio };
   };
 
@@ -99,10 +125,12 @@ export function ImageResizeWorkspace() {
     setLootItems([]);
     setErrors([]);
     setGpsCleaned(0);
+    setUnchangedCount(0);
 
     const results: ForgedLootItem[] = [];
     const failed: string[] = [];
     let gpsCount = 0;
+    let unchanged = 0;
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
@@ -118,6 +146,7 @@ export function ImageResizeWorkspace() {
         if (hadGps) gpsCount += 1;
         const resized =
           forged.width !== forged.sourceWidth || forged.height !== forged.sourceHeight;
+        if (!resized) unchanged += 1;
 
         results.push({
           id: `${file.name}-${Date.now()}-${i}`,
@@ -143,6 +172,7 @@ export function ImageResizeWorkspace() {
 
     setErrors(failed);
     setGpsCleaned(gpsCount);
+    setUnchangedCount(unchanged);
     setLootItems(results);
     setIsCrafting(false);
     if (results.length > 0) playLevelUp();
@@ -204,6 +234,32 @@ export function ImageResizeWorkspace() {
           </div>
           <p className="text-[11px] text-[#a7b1c1]">{MODES.find((m) => m.key === mode)?.hint}</p>
 
+          {firstSize && (
+            <div className="bg-[#272937] border-2 border-[#36384a] px-3 py-2 text-xs sm:text-sm text-white">
+              {(() => {
+                const t = validate() ? null : resolveSize(firstSize.width, firstSize.height);
+                const w = t ? Math.max(1, Math.round(t.width)) : null;
+                const h = t ? Math.max(1, Math.round(t.height)) : null;
+                const same = w === firstSize.width && h === firstSize.height;
+                return (
+                  <>
+                    ภาพแรก <strong>{firstSize.width}×{firstSize.height}px</strong>
+                    {w && h && (
+                      <>
+                        {' '}→ ผลลัพธ์ <strong className={same ? 'text-[#ffd780]' : 'text-[#99ff88]'}>{w}×{h}px</strong>
+                      </>
+                    )}
+                    {same && (
+                      <span className="block text-[11px] text-[#ffd780] mt-1">
+                        ⚠️ ค่าที่ตั้งไว้ไม่ทำให้ภาพเปลี่ยนขนาด ลองลดค่าลง หรือติ๊ก &quot;ขยายภาพได้&quot; / ใช้โหมดตามเปอร์เซ็นต์
+                      </span>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
+          )}
+
           {mode === 'fit' && (
             <div className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -215,8 +271,8 @@ export function ImageResizeWorkspace() {
                     id="max-w"
                     type="number"
                     min={0}
-                    value={maxWidth}
-                    onChange={(e) => setMaxWidth(Math.max(0, Number(e.target.value)))}
+                    value={maxWidthText}
+                    onChange={(e) => setMaxWidthText(e.target.value)}
                     className={numberInput}
                   />
                 </div>
@@ -228,8 +284,9 @@ export function ImageResizeWorkspace() {
                     id="max-h"
                     type="number"
                     min={0}
-                    value={maxHeight}
-                    onChange={(e) => setMaxHeight(Math.max(0, Number(e.target.value)))}
+                    value={maxHeightText}
+                    placeholder="ไม่จำกัด"
+                    onChange={(e) => setMaxHeightText(e.target.value)}
                     className={numberInput}
                   />
                 </div>
@@ -242,7 +299,7 @@ export function ImageResizeWorkspace() {
                     type="button"
                     onClick={() => {
                       playClick();
-                      setMaxWidth(p);
+                      setMaxWidthText(String(p));
                     }}
                     className="pixel-btn-secondary px-2.5 py-1 text-[11px] font-bold"
                   >
@@ -250,6 +307,15 @@ export function ImageResizeWorkspace() {
                   </button>
                 ))}
               </div>
+              <label className="flex items-center gap-2 text-xs sm:text-sm text-white cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={allowUpscale}
+                  onChange={(e) => setAllowUpscale(e.target.checked)}
+                  className="w-4 h-4 accent-[#ffd780]"
+                />
+                ขยายภาพได้ ถ้าภาพเล็กกว่าขนาดที่ตั้ง (ภาพอาจเบลอ)
+              </label>
             </div>
           )}
 
@@ -284,8 +350,8 @@ export function ImageResizeWorkspace() {
                   id="exact-w"
                   type="number"
                   min={1}
-                  value={exactWidth}
-                  onChange={(e) => setExactWidth(Math.max(0, Number(e.target.value)))}
+                  value={exactWidthText}
+                  onChange={(e) => setExactWidthText(e.target.value)}
                   className={numberInput}
                 />
               </div>
@@ -297,8 +363,8 @@ export function ImageResizeWorkspace() {
                   id="exact-h"
                   type="number"
                   min={1}
-                  value={exactHeight}
-                  onChange={(e) => setExactHeight(Math.max(0, Number(e.target.value)))}
+                  value={exactHeightText}
+                  onChange={(e) => setExactHeightText(e.target.value)}
                   className={numberInput}
                 />
               </div>
@@ -361,6 +427,13 @@ export function ImageResizeWorkspace() {
       </div>
 
       {isCrafting && <PixelProgressBar progress={progress} />}
+
+      {!isCrafting && lootItems.length > 0 && unchangedCount > 0 && (
+        <ToolNotice>
+          {unchangedCount} ไฟล์ไม่ถูกเปลี่ยนขนาด เพราะเล็กกว่าที่ตั้งไว้อยู่แล้ว (ล้าง EXIF ให้แล้วเท่านั้น)
+          ลองลดค่าความกว้าง/สูง ติ๊ก &quot;ขยายภาพได้&quot; หรือใช้โหมดตามเปอร์เซ็นต์
+        </ToolNotice>
+      )}
 
       {!isCrafting && lootItems.length > 0 && gpsCleaned > 0 && (
         <ToolNotice tone="info">
