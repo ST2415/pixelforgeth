@@ -13,6 +13,7 @@ import {
   MAX_VIDEO_LABEL,
   clearFfmpegLog,
   etaText,
+  explainEngineError,
   explainMemoryError,
   getFfmpeg,
   getFfmpegLog,
@@ -26,6 +27,7 @@ export function VideoCompressWorkspace() {
   const [files, setFiles] = useState<File[]>([]);
   const [crf, setCrf] = useState<number>(28); // 18 (ชัดมาก) - 36 (ไฟล์เล็กมาก)
   const [maxWidth, setMaxWidth] = useState<number>(1280);
+  const [encodeSpeed, setEncodeSpeed] = useState<string>('veryfast');
   const [isCrafting, setIsCrafting] = useState<boolean>(false);
   const [progress, setProgress] = useState<number>(0);
   const [statusText, setStatusText] = useState<string>('');
@@ -90,7 +92,7 @@ export function VideoCompressWorkspace() {
         // Read the file from disk piece by piece (no full copy in memory)
         mounted = await mountInputFile(ffmpeg, file, String(i));
 
-        const args = ['-i', mounted.path, '-c:v', 'libx264', '-crf', String(crf), '-preset', 'fast'];
+        const args = ['-i', mounted.path, '-c:v', 'libx264', '-crf', String(crf), '-preset', encodeSpeed];
 
         if (maxWidth > 0) {
           // ย่อความกว้างตามสัดส่วนและให้หารด้วย 2 ลงตัวตามข้อกำหนด H.264
@@ -145,12 +147,13 @@ export function VideoCompressWorkspace() {
     } catch (err) {
       console.error(err);
       const memoryMessage = explainMemoryError(getFfmpegLog(), err);
+      const engineMessage = explainEngineError(err);
       resetFfmpeg();
       if (cancelledRef.current || isTerminatedError(err)) {
         setErrorMsg('ยกเลิกงานแล้ว');
       } else {
         setErrorMsg(
-          memoryMessage ?? 'ย่อวิดีโอไม่สำเร็จ ไฟล์อาจเสียหายหรือใช้โคเดกที่ไม่รองรับ ลองรีเฟรชหน้าแล้วลองใหม่อีกครั้ง'
+          engineMessage ?? memoryMessage ?? 'ย่อวิดีโอไม่สำเร็จ ไฟล์อาจเสียหายหรือใช้โคเดกที่ไม่รองรับ ลองรีเฟรชหน้าแล้วลองใหม่อีกครั้ง'
         );
       }
     } finally {
@@ -253,6 +256,29 @@ export function VideoCompressWorkspace() {
               <option value={1280}>HD (1280px — แนะนำ)</option>
               <option value={854}>SD 480p (854px)</option>
             </select>
+          </div>
+
+          <div className="bg-[#1d1f29] p-4 border-2 border-[#36384a] md:col-span-2">
+            <label htmlFor="video-speed" className="block text-xs sm:text-sm font-bold text-white mb-2">
+              ความเร็วในการเข้ารหัส
+            </label>
+            <select
+              id="video-speed"
+              value={encodeSpeed}
+              onChange={(e) => {
+                playClick();
+                setEncodeSpeed(e.target.value);
+              }}
+              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none"
+            >
+              <option value="ultrafast">เร็วที่สุด (ไฟล์ใหญ่ขึ้นราว 20-40%)</option>
+              <option value="veryfast">เร็ว (แนะนำ)</option>
+              <option value="fast">สมดุล (ช้ากว่า ไฟล์เล็กลงเล็กน้อย)</option>
+            </select>
+            <p className="text-[11px] text-[#a7b1c1] mt-2">
+              การเข้ารหัสวิดีโอในเบราว์เซอร์ช้ากว่าโปรแกรมบนเครื่องหลายสิบเท่า วิดีโอ 1080p อาจใช้เวลานานกว่าความยาวคลิปมาก
+              ลดความกว้างสูงสุดและเลือก &quot;เร็วที่สุด&quot; ช่วยให้เสร็จเร็วขึ้นหลายเท่า
+            </p>
           </div>
         </div>
 
