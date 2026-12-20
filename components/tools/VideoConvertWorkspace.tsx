@@ -23,6 +23,7 @@ import {
   mountInputFile,
   resetFfmpeg,
   setFfmpegProgressHandler,
+  warmUpFfmpeg,
 } from '@/lib/ffmpegLoader';
 import { baseName, fileExt } from '@/lib/imageForge';
 
@@ -83,6 +84,8 @@ export function VideoConvertWorkspace() {
       return true;
     });
     setFiles((prev) => [...prev, ...valid]);
+    // Start preparing the FFmpeg engine now, so it is ready when the user presses start.
+    if (valid.length > 0) warmUpFfmpeg();
   };
 
   const handleStart = async () => {

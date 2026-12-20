@@ -16,6 +16,7 @@
     "@ffmpeg/ffmpeg": "^0.12.15",
     "@ffmpeg/util": "^0.12.2",
     "jszip": "^3.10.1",
+    "mediabunny": "^1.66.8",
     "next": "^15.1.0",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",

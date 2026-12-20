@@ -2,6 +2,9 @@
 
 import { FFmpeg } from '@ffmpeg/ffmpeg';
 import type { FFFSType } from '@ffmpeg/ffmpeg';
+import { formatClock, formatDuration } from '@/lib/timeFormat';
+
+export { formatDuration };
 
 // The engine is copied to /public/ffmpeg by scripts/copy-ffmpeg-core.mjs.
 // If the engine copy is missing, we fall back to a CDN (the worker must still be local).
@@ -274,22 +277,7 @@ export function isTerminatedError(err: unknown): boolean {
   return err instanceof Error && /terminate/i.test(err.message);
 }
 
-export function formatDuration(totalSeconds: number): string {
-  const s = Math.max(0, Math.round(totalSeconds));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  if (h > 0) return `${h} ชม. ${m} นาที`;
-  if (m > 0) return `${m} นาที ${s % 60} วินาที`;
-  return `${s} วินาที`;
-}
 
-function clock(totalSeconds: number): string {
-  const t = Math.max(0, Math.floor(totalSeconds));
-  const h = Math.floor(t / 3600);
-  const m = Math.floor((t % 3600) / 60);
-  const sec = String(t % 60).padStart(2, '0');
-  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
-}
 
 /** One line that shows FFmpeg is really working, e.g. "เฟรม 1,234 · 2.1 fps · ถึง 0:41 จาก 12:30 · 0.07×". */
 export function statsText(): string {
@@ -300,8 +288,8 @@ export function statsText(): string {
   if (st.fps !== null) parts.push(`${st.fps} fps`);
   parts.push(
     st.durationSec
-      ? `ประมวลผลถึง ${clock(st.processedSec)} จาก ${clock(st.durationSec)}`
-      : `ประมวลผลถึง ${clock(st.processedSec)}`
+      ? `ประมวลผลถึง ${formatClock(st.processedSec)} จาก ${formatClock(st.durationSec)}`
+      : `ประมวลผลถึง ${formatClock(st.processedSec)}`
   );
   if (st.speed !== null) parts.push(`ความเร็ว ${st.speed}×`);
   return parts.join(' · ');
@@ -320,4 +308,11 @@ export function etaText(startedAtMs: number, ratio: number): string {
   }
   const live = statsText();
   return [eta, live].filter(Boolean).join(' • ');
+}
+
+/** Starts downloading and preparing the engine in the background, so it is ready when needed. */
+export function warmUpFfmpeg() {
+  getFfmpeg().catch(() => {
+    // The real job will show the error if this still fails later.
+  });
 }

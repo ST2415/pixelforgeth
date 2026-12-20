@@ -8,6 +8,9 @@ import { ForgeResults } from '@/components/ui/ForgeResults';
 import { useSound } from '@/components/context/SoundContext';
 import { LargeVideoNotice } from '@/components/ui/LargeVideoNotice';
 import { formatBytes } from '@/lib/formatBytes';
+import { formatClock } from '@/lib/timeFormat';
+import { isTurboSupported, startTurboTranscode } from '@/lib/turboTranscode';
+import type { TurboJob } from '@/lib/turboTranscode';
 import {
   MAX_VIDEO_BYTES,
   MAX_VIDEO_LABEL,
@@ -21,6 +24,7 @@ import {
   mountInputFile,
   resetFfmpeg,
   setFfmpegProgressHandler,
+  warmUpFfmpeg,
 } from '@/lib/ffmpegLoader';
 
 // Containers that can be cut without re-encoding, and their MIME types
@@ -41,6 +45,7 @@ export default function TrimVideoPage() {
   const [statusText, setStatusText] = useState<string>('');
   const [detailText, setDetailText] = useState<string>('');
   const cancelledRef = useRef(false);
+  const turboJobRef = useRef<TurboJob | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lootItem, setLootItem] = useState<ForgedLootItem | null>(null);
 
@@ -65,6 +70,8 @@ export default function TrimVideoPage() {
       return true;
     });
     setFiles(validVideos.slice(0, 1)); // ตัดทีละ 1 ไฟล์
+    // FFmpeg is needed for fast mode, or when Turbo is not available. Prepare it in the background.
+    if (validVideos.length > 0 && (fastMode || !isTurboSupported())) warmUpFfmpeg();
     setLootItem(null);
   };
 
@@ -87,7 +94,66 @@ export default function TrimVideoPage() {
     const startedAt = performance.now();
     let mounted: Awaited<ReturnType<typeof mountInputFile>> | null = null;
 
+    const finish = (blob: Blob, outExt: string, note: string) => {
+      const previewUrl = URL.createObjectURL(blob);
+      const baseName = file.name.replace(/\.[^/.]+$/, '');
+      setProgress(100);
+      setTimeout(() => {
+        setLootItem({
+          id: `trim-${Date.now()}`,
+          originalName: file.name,
+          outputName: `${baseName}_${startSec}s-${endSec}s.${outExt}`,
+          note,
+          originalSize: file.size,
+          outputSize: blob.size,
+          blob,
+          previewUrl,
+        });
+        setIsCrafting(false);
+        playLevelUp();
+      }, 200);
+    };
+
     try {
+      // Precise trimming must re-encode the video. The browser's own encoder (Turbo)
+      // does that much faster than FFmpeg, so we try it first.
+      if (!fastMode && isTurboSupported()) {
+        try {
+          setStatusText('⚡ Turbo: กำลังตัดช่วงเวลาวิดีโอ...');
+          const job = startTurboTranscode(file, {
+            maxWidth: 0,
+            crf: 23,
+            trim: { start: startSec, end: endSec },
+            onProgress: (ratio, processedSec, speed) => {
+              setProgress(Math.max(5, Math.round(ratio * 100)));
+              setDetailText(
+                [
+                  etaText(startedAt, ratio),
+                  `ประมวลผลถึง ${formatClock(processedSec)} • ความเร็ว ${speed.toFixed(1)}×`,
+                ]
+                  .filter(Boolean)
+                  .join(' • ')
+              );
+            },
+          });
+          turboJobRef.current = job;
+          const res = await job.promise;
+          playHammer();
+          finish(
+            res.blob,
+            res.extension,
+            `⚡ ตัดแบบแม่นยำด้วย Turbo (${res.codecLabel}) • เร็ว ${(res.durationSec / Math.max(0.1, res.elapsedSec)).toFixed(1)}× ของความยาวคลิป`
+          );
+          return;
+        } catch (err) {
+          if (cancelledRef.current) throw err;
+          console.warn('[turbo] switching to FFmpeg:', err);
+          setStatusText('Turbo ใช้กับไฟล์นี้ไม่ได้ กำลังสลับไปใช้ FFmpeg (ช้ากว่า)...');
+        } finally {
+          turboJobRef.current = null;
+        }
+      }
+
       const ffmpeg = await getFfmpeg(setStatusText);
       setFfmpegProgressHandler((ratio) => {
         setProgress(Math.max(5, Math.round(ratio * 100)));
@@ -123,30 +189,18 @@ export default function TrimVideoPage() {
         throw new Error('empty-output');
       }
       const blob = new Blob([new Uint8Array(uint8)], { type: outMime });
-      const previewUrl = URL.createObjectURL(blob);
-      const baseName = file.name.replace(/\.[^/.]+$/, '');
 
       await mounted.release();
       mounted = null;
       await ffmpeg.deleteFile(outputName).catch(() => {});
 
-      setProgress(100);
-      setTimeout(() => {
-        setLootItem({
-          id: `trim-${Date.now()}`,
-          originalName: file.name,
-          outputName: `${baseName}_${startSec}s-${endSec}s.${outExt}`,
-          note: fastMode
-            ? 'ตัดแบบเร็ว (ไม่เข้ารหัสใหม่) จุดเริ่มอาจเลื่อนไปที่คีย์เฟรมใกล้เคียง'
-            : 'ตัดแบบแม่นยำ (เข้ารหัสใหม่เป็น MP4)',
-          originalSize: file.size,
-          outputSize: blob.size,
-          blob,
-          previewUrl,
-        });
-        setIsCrafting(false);
-        playLevelUp();
-      }, 200);
+      finish(
+        blob,
+        outExt,
+        fastMode
+          ? 'ตัดแบบเร็ว (ไม่เข้ารหัสใหม่) จุดเริ่มอาจเลื่อนไปที่คีย์เฟรมใกล้เคียง'
+          : 'ตัดแบบแม่นยำ (เข้ารหัสใหม่เป็น MP4 ด้วย FFmpeg)'
+      );
     } catch (err) {
       console.error(err);
       const memoryMessage = explainMemoryError(getFfmpegLog(), err);
@@ -170,7 +224,8 @@ export default function TrimVideoPage() {
 
   const handleCancel = () => {
     cancelledRef.current = true;
-    resetFfmpeg(); // stops the running job
+    turboJobRef.current?.cancel();
+    resetFfmpeg(); // stops a running FFmpeg job
   };
 
   return (
