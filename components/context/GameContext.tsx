@@ -8,6 +8,7 @@ import React, {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { calculateSavedPercent } from '@/lib/formatBytes';
 import {
@@ -42,6 +43,60 @@ interface GameContextValue {
 
 const GameContext = createContext<GameContextValue | null>(null);
 
+// ---- Saved profile as an external store ----
+// localStorage is only read on the client (the server snapshot is the empty save), so
+// hydration stays stable while a returning player's progress appears right after it.
+const saveListeners = new Set<() => void>();
+let cachedRawSave: string | null | undefined;
+let cachedSave: SaveData = EMPTY_SAVE;
+
+function subscribeSave(onChange: () => void) {
+  saveListeners.add(onChange);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === SAVE_KEY) onChange();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => {
+    saveListeners.delete(onChange);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
+function readSaveSnapshot(): SaveData {
+  let raw: string | null;
+  try {
+    raw = window.localStorage.getItem(SAVE_KEY);
+  } catch {
+    // Storage can be blocked (private mode). Keep whatever is already in memory.
+    return cachedSave;
+  }
+  if (raw !== cachedRawSave) {
+    cachedRawSave = raw;
+    cachedSave = parseSave(raw);
+  }
+  return cachedSave;
+}
+
+function getServerSaveSnapshot(): SaveData {
+  return EMPTY_SAVE;
+}
+
+function writeSaveSnapshot(next: SaveData) {
+  const raw = JSON.stringify(next);
+  cachedSave = next;
+  try {
+    window.localStorage.setItem(SAVE_KEY, raw);
+    cachedRawSave = raw;
+  } catch {
+    // Ignore: progress just won't persist, but it still counts for this visit.
+  }
+  saveListeners.forEach((listener) => listener());
+}
+
+const subscribeHydration = () => () => {};
+const getHydratedSnapshot = () => true;
+const getServerHydratedSnapshot = () => false;
+
 const KONAMI = [
   'ArrowUp',
   'ArrowUp',
@@ -58,34 +113,30 @@ const KONAMI = [
 export function GameProvider({ children }: { children: React.ReactNode }) {
   const sound = useSound();
   const soundRef = useRef(sound);
-  soundRef.current = sound;
 
-  const [save, setSave] = useState<SaveData>(EMPTY_SAVE);
-  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => {
+    soundRef.current = sound;
+  }, [sound]);
+
+  const save = useSyncExternalStore(
+    subscribeSave,
+    readSaveSnapshot,
+    getServerSaveSnapshot
+  );
+  const hydrated = useSyncExternalStore(
+    subscribeHydration,
+    getHydratedSnapshot,
+    getServerHydratedSnapshot
+  );
   const [toasts, setToasts] = useState<GameToast[]>([]);
   const [levelUp, setLevelUp] = useState<LevelInfo | null>(null);
 
-  const saveRef = useRef<SaveData>(EMPTY_SAVE);
   const awardedRef = useRef<Set<string>>(new Set());
   const toastIdRef = useRef(0);
   const timersRef = useRef<number[]>([]);
 
   const schedule = useCallback((fn: () => void, ms: number) => {
     timersRef.current.push(window.setTimeout(fn, ms));
-  }, []);
-
-  // Load the saved profile once, after the first render (keeps SSR and client the same).
-  useEffect(() => {
-    let raw: string | null = null;
-    try {
-      raw = window.localStorage.getItem(SAVE_KEY);
-    } catch {
-      // Storage can be blocked (private mode). The game still works for this visit.
-    }
-    const parsed = parseSave(raw);
-    saveRef.current = parsed;
-    setSave(parsed);
-    setHydrated(true);
   }, []);
 
   useEffect(() => {
@@ -104,14 +155,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
   const commit = useCallback(
     (next: SaveData) => {
-      const before = getLevelInfo(saveRef.current.xp).level;
-      saveRef.current = next;
-      setSave(next);
-      try {
-        window.localStorage.setItem(SAVE_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore: progress just won't persist.
-      }
+      const before = getLevelInfo(readSaveSnapshot().xp).level;
+      writeSaveSnapshot(next);
       const after = getLevelInfo(next.xp);
       if (after.level > before) {
         setLevelUp(after);
@@ -130,7 +175,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       const savedPercent = calculateSavedPercent(originalSize, outputSize);
       const rarity = getRarity(savedPercent);
       const gained = FORGE_BASE_XP + rarity.bonusXp;
-      const current = saveRef.current;
+      const current = readSaveSnapshot();
 
       commit({
         ...current,
@@ -156,7 +201,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       const turnedOn = !root.classList.contains('rainbow-mode');
       root.classList.toggle('rainbow-mode');
 
-      const current = saveRef.current;
+      const current = readSaveSnapshot();
       if (!current.secret) {
         commit({ ...current, xp: current.xp + 25, secret: true });
         pushToast('SECRET FOUND!  +25 XP', '#c792ff');

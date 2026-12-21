@@ -44,6 +44,8 @@ function renderPreview(item: ForgedLootItem, color: string) {
 
   if (item.previewUrl && type.startsWith('image/')) {
     return (
+      // Blob previews are local to the tab and cannot be optimized by next/image.
+      // eslint-disable-next-line @next/next/no-img-element
       <img src={item.previewUrl} alt={item.outputName} className={PREVIEW_BOX} style={{ borderColor: color }} />
     );
   }

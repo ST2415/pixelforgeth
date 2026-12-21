@@ -1,17 +1,17 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { usePrefersReducedMotion } from '@/components/game/usePrefersReducedMotion';
 
 /** Counts up to `target` in a few visible steps (a pixel-style ticker). */
 export function useCountUp(target: number, durationMs = 700): number {
   const [value, setValue] = useState(0);
   const fromRef = useRef(0);
+  const reduced = usePrefersReducedMotion();
 
   useEffect(() => {
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduce) {
+    if (reduced) {
       fromRef.current = target;
-      setValue(target);
       return;
     }
 
@@ -30,7 +30,7 @@ export function useCountUp(target: number, durationMs = 700): number {
 
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [target, durationMs]);
+  }, [target, durationMs, reduced]);
 
-  return value;
+  return reduced ? target : value;
 }

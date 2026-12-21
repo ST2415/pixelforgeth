@@ -62,7 +62,7 @@ function preparePdfWorker(pdfjsLib: PdfJsModule): Promise<boolean> {
         // network problem: use the bundled worker below
       }
 
-      // @ts-ignore -- the worker bundle has no type declarations
+      // @ts-expect-error -- the worker bundle has no type declarations
       const workerModule = await import('pdfjs-dist/build/pdf.worker.min.mjs');
       // pdf.js looks for this global and then skips downloading a worker file
       (globalThis as unknown as { pdfjsWorker?: unknown }).pdfjsWorker = workerModule;

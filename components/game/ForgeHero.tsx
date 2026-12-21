@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { PixelAnvilIcon } from '@/components/ui/PixelAnvilIcon';
 import { useSound } from '@/components/context/SoundContext';
 import { useGame } from '@/components/context/GameContext';
+import { usePrefersReducedMotion } from '@/components/game/usePrefersReducedMotion';
 
 const LINES = [
   'ยินดีต้อนรับสู่โรงตีเหล็ก! โยนไฟล์ของเจ้าเข้ามา เดี๋ยวข้าหลอมให้เล็กลงเอง',
@@ -48,20 +49,13 @@ export function ForgeHero() {
   // ---- NPC dialogue (typewriter) ----
   const [lineIdx, setLineIdx] = useState(0);
   const [shown, setShown] = useState(0);
-  const [reduced, setReduced] = useState(false);
+  const reduced = usePrefersReducedMotion();
   const line = LINES[lineIdx];
-  const done = shown >= line.length;
+  const displayLength = reduced ? line.length : shown;
+  const done = displayLength >= line.length;
 
   useEffect(() => {
-    setReduced(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-  }, []);
-
-  useEffect(() => {
-    if (reduced) {
-      setShown(line.length);
-      return;
-    }
-    setShown(0);
+    if (reduced) return;
     let i = 0;
     const timer = window.setInterval(() => {
       i += 1;
@@ -77,6 +71,7 @@ export function ForgeHero() {
     if (!done) {
       setShown(line.length);
     } else {
+      setShown(0);
       setLineIdx((i) => (i + 1) % LINES.length);
     }
   };
@@ -150,7 +145,7 @@ export function ForgeHero() {
             <p className="font-pixel text-[9px] text-[#ffd780] mb-2">ช่างตีเหล็กเฒ่า</p>
             <span className="sr-only">{line}</span>
             <p className="pf-dialog-text" aria-hidden="true">
-              {line.slice(0, shown)}
+              {line.slice(0, displayLength)}
               {!done && <span className="animate-pixel-cursor text-[#ffd780]">▌</span>}
             </p>
           </div>

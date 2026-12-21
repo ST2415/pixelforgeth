@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
 import { ForgedLootItem } from '@/components/ui/LootCard';
@@ -27,6 +27,11 @@ import {
   warmUpFfmpeg,
 } from '@/lib/ffmpegLoader';
 
+// WebCodecs availability does not change during a visit, so no subscription is needed.
+const subscribeTurboSupport = () => () => {};
+const getTurboSupportSnapshot = () => isTurboSupported();
+const getServerTurboSupportSnapshot = () => false;
+
 export function VideoCompressWorkspace() {
   const [files, setFiles] = useState<File[]>([]);
   const [crf, setCrf] = useState<number>(28); // 18 (ชัดมาก) - 36 (ไฟล์เล็กมาก)
@@ -39,11 +44,11 @@ export function VideoCompressWorkspace() {
   const cancelledRef = useRef(false);
   const turboJobRef = useRef<TurboJob | null>(null);
   const [mode, setMode] = useState<'auto' | 'compat'>('auto');
-  const [turboOk, setTurboOk] = useState<boolean>(false);
-
-  useEffect(() => {
-    setTurboOk(isTurboSupported());
-  }, []);
+  const turboOk = useSyncExternalStore(
+    subscribeTurboSupport,
+    getTurboSupportSnapshot,
+    getServerTurboSupportSnapshot
+  );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
 

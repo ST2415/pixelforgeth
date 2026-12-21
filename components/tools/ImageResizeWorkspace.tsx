@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
 import { ForgedLootItem } from '@/components/ui/LootCard';
@@ -48,6 +48,7 @@ export function ImageResizeWorkspace() {
   const [errors, setErrors] = useState<string[]>([]);
   const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
   const [gpsCleaned, setGpsCleaned] = useState(0);
+  const resultIdRef = useRef(0);
 
   const { playClick, playHammer, playLevelUp } = useSound();
 
@@ -78,13 +79,14 @@ export function ImageResizeWorkspace() {
     let alive = true;
     if (files[0]) {
       readImageSize(files[0]).then((size) => alive && setFirstSize(size));
-    } else {
-      setFirstSize(null);
     }
     return () => {
       alive = false;
     };
   }, [files]);
+
+  // No files means no preview, even if the previous size is still in state.
+  const activeFirstSize = files.length > 0 ? firstSize : null;
 
   const resolveSize = (w: number, h: number) => {
     if (mode === 'percent') {
@@ -149,7 +151,7 @@ export function ImageResizeWorkspace() {
         if (!resized) unchanged += 1;
 
         results.push({
-          id: `${file.name}-${Date.now()}-${i}`,
+          id: `${file.name}-${++resultIdRef.current}-${i}`,
           originalName: file.name,
           outputName: `${baseName(file.name)}_${forged.width}x${forged.height}.${MIME_EXT[mime]}`,
           originalSize: file.size,
@@ -196,9 +198,13 @@ export function ImageResizeWorkspace() {
         acceptLabel="JPG, PNG, WebP"
         files={files}
         onFilesSelected={handleFilesSelected}
-        onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
+        onRemoveFile={(idx) => {
+          if (idx === 0) setFirstSize(null);
+          setFiles((prev) => prev.filter((_, i) => i !== idx));
+        }}
         onClearAll={() => {
           setFiles([]);
+          setFirstSize(null);
           setLootItems([]);
           setErrors([]);
         }}
@@ -234,16 +240,16 @@ export function ImageResizeWorkspace() {
           </div>
           <p className="text-[11px] text-[#a7b1c1]">{MODES.find((m) => m.key === mode)?.hint}</p>
 
-          {firstSize && (
+          {activeFirstSize && (
             <div className="bg-[#272937] border-2 border-[#36384a] px-3 py-2 text-xs sm:text-sm text-white">
               {(() => {
-                const t = validate() ? null : resolveSize(firstSize.width, firstSize.height);
+                const t = validate() ? null : resolveSize(activeFirstSize.width, activeFirstSize.height);
                 const w = t ? Math.max(1, Math.round(t.width)) : null;
                 const h = t ? Math.max(1, Math.round(t.height)) : null;
-                const same = w === firstSize.width && h === firstSize.height;
+                const same = w === activeFirstSize.width && h === activeFirstSize.height;
                 return (
                   <>
-                    ภาพแรก <strong>{firstSize.width}×{firstSize.height}px</strong>
+                    ภาพแรก <strong>{activeFirstSize.width}×{activeFirstSize.height}px</strong>
                     {w && h && (
                       <>
                         {' '}→ ผลลัพธ์ <strong className={same ? 'text-[#ffd780]' : 'text-[#99ff88]'}>{w}×{h}px</strong>

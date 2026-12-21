@@ -5,11 +5,11 @@
   "scripts": {
     "postinstall": "node scripts/copy-ffmpeg-core.mjs",
     "predev": "node scripts/copy-ffmpeg-core.mjs",
-    "dev": "next dev",
+    "dev": "next dev --webpack",
     "prebuild": "node scripts/copy-ffmpeg-core.mjs",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "eslint"
   },
   "dependencies": {
     "@ffmpeg/core": "0.12.10",
@@ -17,7 +17,7 @@
     "@ffmpeg/util": "^0.12.2",
     "jszip": "^3.10.1",
     "mediabunny": "^1.66.8",
-    "next": "^15.1.0",
+    "next": "^16.5.3",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.0.0",
@@ -28,6 +28,8 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.7.1",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.5.3",
     "postcss": "^8.5.35",
     "tailwindcss": "^3.4.19",
     "typescript": "^5.7.2"

@@ -25,7 +25,7 @@ import {
   setFfmpegProgressHandler,
   warmUpFfmpeg,
 } from '@/lib/ffmpegLoader';
-import { baseName, fileExt } from '@/lib/imageForge';
+import { baseName } from '@/lib/imageForge';
 
 type ConvertTarget = 'mp3' | 'gif';
 
