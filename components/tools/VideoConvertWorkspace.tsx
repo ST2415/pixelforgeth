@@ -168,8 +168,8 @@ export function VideoConvertWorkspace() {
           });
           playHammer();
         } catch (err) {
+          if (cancelledRef.current || isTerminatedError(err)) throw err; // Cancel is not an error to log
           console.error(err);
-          if (cancelledRef.current || isTerminatedError(err)) throw err;
           failed.push(`${file.name}: ${explainError(getFfmpegLog(), err)}`);
           // the engine may be in a bad state after an error, start fresh next time
           resetFfmpeg();
@@ -188,7 +188,7 @@ export function VideoConvertWorkspace() {
       if (results.length > 0) playLevelUp();
       if (failed.length > 0) setErrorMsg(failed.join('\n'));
     } catch (err) {
-      console.error(err);
+      if (!cancelledRef.current && !isTerminatedError(err)) console.error(err);
       resetFfmpeg();
       if (cancelledRef.current || isTerminatedError(err)) {
         setErrorMsg('ยกเลิกงานแล้ว');

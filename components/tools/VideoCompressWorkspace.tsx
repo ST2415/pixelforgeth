@@ -202,7 +202,8 @@ export function VideoCompressWorkspace() {
       setProgress(100);
       playLevelUp();
     } catch (err) {
-      console.error(err);
+      // Pressing Cancel is normal, not an error, so we do not log it.
+      if (!cancelledRef.current && !isTerminatedError(err)) console.error(err);
       const memoryMessage = explainMemoryError(getFfmpegLog(), err);
       const engineMessage = explainEngineError(err);
       resetFfmpeg();

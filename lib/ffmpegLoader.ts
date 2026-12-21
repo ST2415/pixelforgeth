@@ -272,9 +272,9 @@ export function explainMemoryError(log: string, err?: unknown): string | null {
   return null;
 }
 
-/** True when the error comes from the user pressing Cancel (FFmpeg.terminate). */
+/** True when the error only means the user pressed Cancel (FFmpeg.terminate or a canceled conversion). */
 export function isTerminatedError(err: unknown): boolean {
-  return err instanceof Error && /terminate/i.test(err.message);
+  return err instanceof Error && /terminate|cancel/i.test(`${err.name} ${err.message}`);
 }
 
 
