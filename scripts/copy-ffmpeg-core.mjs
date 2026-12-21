@@ -11,6 +11,13 @@ const CORE_FILES = ['ffmpeg-core.js', 'ffmpeg-core.wasm'];
 const WORKER_SRC = 'node_modules/@ffmpeg/ffmpeg/dist/esm';
 const WORKER_FILES = ['worker.js', 'const.js', 'errors.js'];
 
+// @ffmpeg/core does not ship a license file in its npm package, so we keep the
+// texts in /legal and copy them next to the engine files we serve publicly.
+const LICENSE_FILES = [
+  ['legal/FFmpeg-COPYING.GPLv2.txt', 'LICENSE-GPL-2.0.txt'],
+  ['legal/FFmpeg-SOURCE-OFFER.txt', 'SOURCE-OFFER.txt'],
+];
+
 if (!existsSync(SRC) || !existsSync(WORKER_SRC)) {
   console.warn('[copy-ffmpeg-core] @ffmpeg packages are not installed yet, skipping.');
   process.exit(0);
@@ -19,7 +26,10 @@ if (!existsSync(SRC) || !existsSync(WORKER_SRC)) {
 mkdirSync(DEST, { recursive: true });
 for (const file of CORE_FILES) cpSync(`${SRC}/${file}`, `${DEST}/${file}`);
 for (const file of WORKER_FILES) cpSync(`${WORKER_SRC}/${file}`, `${DEST}/${file}`);
-console.log(`[copy-ffmpeg-core] copied engine + worker -> ${DEST}`);
+for (const [from, to] of LICENSE_FILES) {
+  if (existsSync(from)) cpSync(from, `${DEST}/${to}`);
+}
+console.log(`[copy-ffmpeg-core] copied engine + worker + licenses -> ${DEST}`);
 
 // ---- pdf.js (PDF compress tool) ----
 // Same idea: serve the worker and its data files as plain static files from /public/pdfjs.
@@ -31,6 +41,9 @@ const PDFJS_DEST = 'public/pdfjs';
 if (existsSync(PDFJS_SRC)) {
   mkdirSync(PDFJS_DEST, { recursive: true });
   cpSync(`${PDFJS_SRC}/build/pdf.worker.min.mjs`, `${PDFJS_DEST}/pdf.worker.min.mjs`);
+  if (existsSync(`${PDFJS_SRC}/LICENSE`)) {
+    cpSync(`${PDFJS_SRC}/LICENSE`, `${PDFJS_DEST}/LICENSE`);
+  }
   for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) {
     if (existsSync(`${PDFJS_SRC}/${dir}`)) {
       cpSync(`${PDFJS_SRC}/${dir}`, `${PDFJS_DEST}/${dir}`, { recursive: true });

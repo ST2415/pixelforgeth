@@ -17,11 +17,19 @@ yarn-error.log*
 .pnpm-debug.log*
 
 # local env files
+.env
 .env*.local
 
 # typescript
 *.tsbuildinfo
 next-env.d.ts
-# ffmpeg engine copied by scripts/copy-ffmpeg-core.mjs
+
+# generated engine assets copied by scripts/copy-ffmpeg-core.mjs
 public/ffmpeg/
 public/pdfjs/
+
+# local tooling / release artifacts
+.vercel
+coverage/
+*.patch
+*.zip
