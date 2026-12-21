@@ -27,6 +27,7 @@ next-env.d.ts
 # generated engine assets copied by scripts/copy-ffmpeg-core.mjs
 public/ffmpeg/
 public/pdfjs/
+public/legal/
 
 # local tooling / release artifacts
 .vercel

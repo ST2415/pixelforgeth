@@ -7,6 +7,8 @@ import { ForgedLootItem } from '@/components/ui/LootCard';
 import { ForgeResults } from '@/components/ui/ForgeResults';
 import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
+import { MIME_EXT, OutputMime, forgeImage } from '@/lib/imageForge';
+import { MAX_IMAGE_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
 
 type OutputFormat = 'original' | 'image/webp' | 'image/jpeg';
 
@@ -16,88 +18,44 @@ async function compressSingleImage(
   maxWidth: number,
   outputFormat: OutputFormat
 ): Promise<ForgedLootItem> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    const objectUrl = URL.createObjectURL(file);
+  let targetMime: OutputMime;
+  if (outputFormat !== 'original') {
+    targetMime = outputFormat;
+  } else if (file.type === 'image/jpeg' || file.type === 'image/png' || file.type === 'image/webp') {
+    targetMime = file.type;
+  } else {
+    targetMime = 'image/jpeg';
+  }
 
-    img.onload = () => {
-      let targetWidth = img.width;
-      let targetHeight = img.height;
-
-      if (maxWidth > 0 && targetWidth > maxWidth) {
-        const ratio = maxWidth / targetWidth;
-        targetWidth = maxWidth;
-        targetHeight = Math.round(img.height * ratio);
+  const forged = await forgeImage(file, {
+    mime: targetMime,
+    quality: quality / 100,
+    resolveSize: (sourceWidth, sourceHeight) => {
+      if (maxWidth > 0 && sourceWidth > maxWidth) {
+        return {
+          width: maxWidth,
+          height: Math.max(1, Math.round(sourceHeight * (maxWidth / sourceWidth))),
+        };
       }
-
-      const canvas = document.createElement('canvas');
-      canvas.width = targetWidth;
-      canvas.height = targetHeight;
-
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        URL.revokeObjectURL(objectUrl);
-        reject(new Error('Canvas context unavailable'));
-        return;
-      }
-
-      let targetMime = file.type;
-      if (outputFormat !== 'original') {
-        targetMime = outputFormat;
-      } else if (!['image/jpeg', 'image/png', 'image/webp'].includes(targetMime)) {
-        targetMime = 'image/jpeg';
-      }
-
-      // เติมพื้นหลังขาวหากแปลงเป็น JPEG
-      if (targetMime === 'image/jpeg') {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, targetWidth, targetHeight);
-      }
-
-      ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
-      URL.revokeObjectURL(objectUrl);
-
-      canvas.toBlob(
-        (blob) => {
-          if (!blob) {
-            reject(new Error('Failed to compress image'));
-            return;
-          }
-
-          const extMap: Record<string, string> = {
-            'image/jpeg': 'jpg',
-            'image/png': 'png',
-            'image/webp': 'webp',
-          };
-          const newExt = extMap[targetMime] || 'jpg';
-          const baseName = file.name.replace(/\.[^/.]+$/, '');
-          const outputName = `${baseName}_forged.${newExt}`;
-          const previewUrl = URL.createObjectURL(blob);
-
-          resolve({
-            id: `${file.name}-${Date.now()}-${Math.random()}`,
-            originalName: file.name,
-            outputName,
-            originalSize: file.size,
-            outputSize: blob.size,
-            blob,
-            previewUrl,
-            width: targetWidth,
-            height: targetHeight,
-          });
-        },
-        targetMime,
-        quality / 100
-      );
-    };
-
-    img.onerror = () => {
-      URL.revokeObjectURL(objectUrl);
-      reject(new Error(`Unable to load ${file.name}`));
-    };
-
-    img.src = objectUrl;
+      return { width: sourceWidth, height: sourceHeight };
+    },
   });
+
+  const baseName = file.name.replace(/\.[^/.]+$/, '');
+  const outputName = `${baseName}_forged.${MIME_EXT[targetMime]}`;
+  const previewUrl = URL.createObjectURL(forged.blob);
+
+  return {
+    id: `${file.name}-${Date.now()}-${Math.random()}`,
+    originalName: file.name,
+    outputName,
+    originalSize: file.size,
+    outputSize: forged.blob.size,
+    blob: forged.blob,
+    previewUrl,
+    width: forged.width,
+    height: forged.height,
+  };
 }
 
 export function CompressWorkspace() {
@@ -109,6 +67,7 @@ export function CompressWorkspace() {
   const [progress, setProgress] = useState<number>(0);
   const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
   const [failedNames, setFailedNames] = useState<string[]>([]);
+  const [inputErrors, setInputErrors] = useState<string[]>([]);
 
   const { playClick, playHammer, playLevelUp } = useSound();
 
@@ -122,8 +81,14 @@ export function CompressWorkspace() {
   }, [lootItems]);
 
   const handleFilesSelected = (incoming: File[]) => {
-    const validImages = incoming.filter((f) => f.type.startsWith('image/'));
-    setFiles((prev) => [...prev, ...validImages]);
+    const images = incoming.filter((f) => f.type.startsWith('image/'));
+    const skipped = incoming.length - images.length;
+    const { accepted, messages } = partitionByInputLimit(images, 'image');
+    setInputErrors([
+      ...(skipped > 0 ? [`ข้าม ${skipped} ไฟล์ที่ไม่ใช่รูปภาพ`] : []),
+      ...messages,
+    ]);
+    setFiles((prev) => [...prev, ...accepted]);
   };
 
   const handleStartCrafting = async () => {
@@ -134,6 +99,7 @@ export function CompressWorkspace() {
     setProgress(5);
     setLootItems([]);
     setFailedNames([]);
+    setInputErrors([]);
 
     const results: ForgedLootItem[] = [];
     const failed: string[] = [];
@@ -199,16 +165,22 @@ export function CompressWorkspace() {
       {/* กล่องเตาหลอมลากวางไฟล์ */}
       <PixelDropzone
         accept="image/jpeg,image/png,image/webp"
-        acceptLabel="JPG, PNG, WebP"
+        acceptLabel={`JPG, PNG, WebP (สูงสุด ${MAX_IMAGE_LABEL}/ไฟล์)`}
         files={files}
         onFilesSelected={handleFilesSelected}
         onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
         onClearAll={() => {
           setFiles([]);
           setLootItems([]);
+          setFailedNames([]);
+          setInputErrors([]);
         }}
         accentColor="#42a5f5"
       />
+
+      {inputErrors.map((msg, i) => (
+        <ToolNotice key={i}>{msg}</ToolNotice>
+      ))}
 
       {failedNames.length > 0 && (
         <ToolNotice>เปิดหรือย่อไฟล์เหล่านี้ไม่สำเร็จ: {failedNames.join(', ')}</ToolNotice>

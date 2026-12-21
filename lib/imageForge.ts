@@ -1,3 +1,5 @@
+import { MAX_IMAGE_SIDE } from '@/lib/inputLimits';
+
 export type OutputMime = 'image/jpeg' | 'image/png' | 'image/webp';
 
 export const MIME_EXT: Record<OutputMime, string> = {
@@ -11,8 +13,6 @@ export const MIME_LABEL: Record<OutputMime, string> = {
   'image/png': 'PNG',
   'image/webp': 'WebP',
 };
-
-const MAX_SIDE = 16384; // most browsers cannot make a canvas bigger than this
 
 export class ForgeImageError extends Error {}
 
@@ -102,8 +102,10 @@ export async function forgeImage(
     const width = Math.max(1, Math.round(target.width));
     const height = Math.max(1, Math.round(target.height));
 
-    if (width > MAX_SIDE || height > MAX_SIDE) {
-      throw new ForgeImageError(`ขนาดผลลัพธ์ ${width}×${height}px ใหญ่เกินไป (สูงสุด ${MAX_SIDE}px ต่อด้าน)`);
+    if (width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE) {
+      throw new ForgeImageError(
+        `ขนาดผลลัพธ์ ${width}×${height}px ใหญ่เกินไป (สูงสุด ${MAX_IMAGE_SIDE}px ต่อด้าน)`
+      );
     }
 
     const canvas = document.createElement('canvas');

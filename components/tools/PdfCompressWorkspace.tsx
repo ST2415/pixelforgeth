@@ -8,12 +8,15 @@ import { ForgedLootItem } from '@/components/ui/LootCard';
 import { ForgeResults } from '@/components/ui/ForgeResults';
 import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
+import { MAX_PDF_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
 
 type PdfCompressMode = 'rasterize' | 'structure';
 
 async function compressPdfStructureOnly(file: File): Promise<ForgedLootItem> {
   const arrayBuffer = await file.arrayBuffer();
-  const pdfDoc = await PDFDocument.load(arrayBuffer, { ignoreEncryption: true });
+  // Encrypted PDFs are rejected: pdf-lib cannot decrypt them, and ignoring the
+  // encryption flag would save a corrupted file.
+  const pdfDoc = await PDFDocument.load(arrayBuffer);
 
   // ล้าง Metadata ส่วนเกินเพื่อลดขนาดไฟล์โครงสร้าง
   pdfDoc.setTitle('');
@@ -102,67 +105,71 @@ async function compressPdfByRasterizing(
       : {}),
   });
   const srcPdf = await loadingTask.promise;
-  const outPdf = await PDFDocument.create();
+  try {
+    const outPdf = await PDFDocument.create();
 
-  const totalPages = srcPdf.numPages;
-  const jpegQuality = Math.max(0.1, Math.min(1, qualityPercent / 100));
+    const totalPages = srcPdf.numPages;
+    const jpegQuality = Math.max(0.1, Math.min(1, qualityPercent / 100));
 
-  for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
-    const page = await srcPdf.getPage(pageNum);
-    const viewport = page.getViewport({ scale });
+    for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+      const page = await srcPdf.getPage(pageNum);
+      const viewport = page.getViewport({ scale });
 
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.floor(viewport.width));
-    canvas.height = Math.max(1, Math.floor(viewport.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.floor(viewport.width));
+      canvas.height = Math.max(1, Math.floor(viewport.height));
 
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('Cannot create 2D canvas context');
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        throw new Error('Cannot create 2D canvas context');
+      }
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      await page.render({
+        canvas,
+        canvasContext: ctx,
+        viewport,
+      }).promise;
+
+      const jpgDataUrl = canvas.toDataURL('image/jpeg', jpegQuality);
+      const base64Data = jpgDataUrl.split(',')[1];
+      const binaryStr = atob(base64Data);
+      const jpgBytes = new Uint8Array(binaryStr.length);
+      for (let i = 0; i < binaryStr.length; i++) {
+        jpgBytes[i] = binaryStr.charCodeAt(i);
+      }
+
+      const embeddedJpg = await outPdf.embedJpg(jpgBytes);
+      const origViewport = page.getViewport({ scale: 1 });
+      const outPage = outPdf.addPage([origViewport.width, origViewport.height]);
+
+      outPage.drawImage(embeddedJpg, {
+        x: 0,
+        y: 0,
+        width: origViewport.width,
+        height: origViewport.height,
+      });
+
+      onStepProgress?.(pageNum / totalPages);
     }
 
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const pdfBytes = await outPdf.save({ useObjectStreams: true });
+    const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
+    const baseName = file.name.replace(/\.pdf$/i, '');
 
-    await page.render({
-      canvas,
-      canvasContext: ctx,
-      viewport,
-    }).promise;
-
-    const jpgDataUrl = canvas.toDataURL('image/jpeg', jpegQuality);
-    const base64Data = jpgDataUrl.split(',')[1];
-    const binaryStr = atob(base64Data);
-    const jpgBytes = new Uint8Array(binaryStr.length);
-    for (let i = 0; i < binaryStr.length; i++) {
-      jpgBytes[i] = binaryStr.charCodeAt(i);
-    }
-
-    const embeddedJpg = await outPdf.embedJpg(jpgBytes);
-    const origViewport = page.getViewport({ scale: 1 });
-    const outPage = outPdf.addPage([origViewport.width, origViewport.height]);
-
-    outPage.drawImage(embeddedJpg, {
-      x: 0,
-      y: 0,
-      width: origViewport.width,
-      height: origViewport.height,
-    });
-
-    onStepProgress?.(pageNum / totalPages);
+    return {
+      id: `${file.name}-${Date.now()}-${Math.random()}`,
+      originalName: file.name,
+      outputName: `${baseName}_compressed.pdf`,
+      originalSize: file.size,
+      outputSize: blob.size,
+      blob,
+    };
+  } finally {
+    await loadingTask.destroy();
   }
-
-  const pdfBytes = await outPdf.save({ useObjectStreams: true });
-  const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
-  const baseName = file.name.replace(/\.pdf$/i, '');
-
-  return {
-    id: `${file.name}-${Date.now()}-${Math.random()}`,
-    originalName: file.name,
-    outputName: `${baseName}_compressed.pdf`,
-    originalSize: file.size,
-    outputSize: blob.size,
-    blob,
-  };
 }
 
 /**
@@ -186,7 +193,7 @@ async function keepSmallest(file: File, forged: ForgedLootItem): Promise<ForgedL
     ...forged,
     outputName: file.name,
     outputSize: file.size,
-    blob: new Blob([await file.arrayBuffer()], { type: 'application/pdf' }),
+    blob: file,
     note: 'ไฟล์นี้เล็กที่สุดแล้ว จึงคงไฟล์เดิมไว้ให้',
   };
 }
@@ -201,14 +208,17 @@ export function PdfCompressWorkspace() {
   const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
   const [failedNames, setFailedNames] = useState<string[]>([]);
   const [engineFailed, setEngineFailed] = useState<boolean>(false);
+  const [inputErrors, setInputErrors] = useState<string[]>([]);
 
   const { playClick, playHammer, playLevelUp } = useSound();
 
   const handleFilesSelected = (incoming: File[]) => {
-    const validPdfs = incoming.filter(
+    const pdfs = incoming.filter(
       (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
     );
-    setFiles((prev) => [...prev, ...validPdfs]);
+    const { accepted, messages } = partitionByInputLimit(pdfs, 'pdf');
+    setInputErrors(messages);
+    setFiles((prev) => [...prev, ...accepted]);
   };
 
   const handleStartCrafting = async () => {
@@ -220,6 +230,7 @@ export function PdfCompressWorkspace() {
     setLootItems([]);
     setFailedNames([]);
     setEngineFailed(false);
+    setInputErrors([]);
 
     const results: ForgedLootItem[] = [];
     const failed: string[] = [];
@@ -278,21 +289,28 @@ export function PdfCompressWorkspace() {
 
       <PixelDropzone
         accept="application/pdf,.pdf"
-        acceptLabel="PDF"
+        acceptLabel={`PDF (สูงสุด ${MAX_PDF_LABEL}/ไฟล์)`}
         files={files}
         onFilesSelected={handleFilesSelected}
         onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
         onClearAll={() => {
           setFiles([]);
           setLootItems([]);
+          setFailedNames([]);
+          setEngineFailed(false);
+          setInputErrors([]);
         }}
         accentColor="#7ee4e3"
       />
 
+      {inputErrors.map((msg, i) => (
+        <ToolNotice key={i}>{msg}</ToolNotice>
+      ))}
+
       {engineFailed && (
         <ToolNotice>
           โหลดตัวประมวลผล PDF (pdf.js worker) ไม่สำเร็จ ไม่ใช่ปัญหาจากไฟล์ของคุณ
-          ลองรัน <code>node scripts/copy-ffmpeg-core.mjs</code> แล้วรีสตาร์ตเซิร์ฟเวอร์ (<code>npm run dev</code>) จากนั้นรีเฟรชหน้านี้
+          ลองรัน <code>npm install</code> (หรือ <code>npm run postinstall</code>) เพื่อคัดลอกไฟล์ แล้วรีสตาร์ตเซิร์ฟเวอร์ (<code>npm run dev</code>) จากนั้นรีเฟรชหน้านี้
         </ToolNotice>
       )}
 

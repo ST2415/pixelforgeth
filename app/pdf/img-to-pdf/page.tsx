@@ -8,52 +8,20 @@ import { ForgedLootItem } from '@/components/ui/LootCard';
 import { ForgeResults } from '@/components/ui/ForgeResults';
 import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
+import { forgeImage } from '@/lib/imageForge';
+import { MAX_IMAGE_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
 
 async function normalizeImageForPdf(file: File): Promise<{ bytes: Uint8Array; type: 'jpg' | 'png' }> {
-  if (file.type === 'image/jpeg') {
-    return { bytes: new Uint8Array(await file.arrayBuffer()), type: 'jpg' };
-  }
-  if (file.type === 'image/png') {
-    return { bytes: new Uint8Array(await file.arrayBuffer()), type: 'png' };
-  }
-
-  // กรณี WebP หรือรูปอื่น ให้แปลงเป็น JPEG ผ่าน Canvas ก่อนฝังลง PDF
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    const url = URL.createObjectURL(file);
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = img.width;
-      canvas.height = img.height;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        URL.revokeObjectURL(url);
-        reject(new Error('Canvas context unavailable'));
-        return;
-      }
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0);
-      URL.revokeObjectURL(url);
-
-      canvas.toBlob(
-        async (blob) => {
-          if (!blob) {
-            reject(new Error('Failed to convert image'));
-            return;
-          }
-          resolve({ bytes: new Uint8Array(await blob.arrayBuffer()), type: 'jpg' });
-        },
-        'image/jpeg',
-        0.92
-      );
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error(`Unable to read ${file.name}`));
-    };
-    img.src = url;
+  const isPng = file.type === 'image/png';
+  // Redrawing on a fresh canvas strips EXIF/GPS metadata from every image.
+  const forged = await forgeImage(file, {
+    mime: isPng ? 'image/png' : 'image/jpeg',
+    quality: 0.92,
   });
+  return {
+    bytes: new Uint8Array(await forged.blob.arrayBuffer()),
+    type: isPng ? 'png' : 'jpg',
+  };
 }
 
 export default function ImagesToPdfPage() {
@@ -63,13 +31,20 @@ export default function ImagesToPdfPage() {
   const [progress, setProgress] = useState<number>(0);
   const [lootItem, setLootItem] = useState<ForgedLootItem | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [inputErrors, setInputErrors] = useState<string[]>([]);
 
   const { playHammer, playLevelUp } = useSound();
 
   const handleFilesSelected = (incoming: File[]) => {
-    const validImages = incoming.filter((f) => f.type.startsWith('image/'));
+    const images = incoming.filter((f) => f.type.startsWith('image/'));
+    const skipped = incoming.length - images.length;
+    const { accepted, messages } = partitionByInputLimit(images, 'image');
     setErrorMsg(null);
-    setFiles((prev) => [...prev, ...validImages]);
+    setInputErrors([
+      ...(skipped > 0 ? [`ข้าม ${skipped} ไฟล์ที่ไม่ใช่รูปภาพ`] : []),
+      ...messages,
+    ]);
+    setFiles((prev) => [...prev, ...accepted]);
   };
 
   const handleConvertToPdf = async () => {
@@ -80,6 +55,7 @@ export default function ImagesToPdfPage() {
     setIsCrafting(true);
     setProgress(5);
     setLootItem(null);
+    setInputErrors([]);
 
     try {
     const pdfDoc = await PDFDocument.create();
@@ -147,12 +123,13 @@ export default function ImagesToPdfPage() {
         </h1>
         <p className="text-sm text-[#a7b1c1] mt-1">
           รวมรูปภาพ JPG, PNG, WebP หลายรูปให้กลายเป็นไฟล์ PDF เล่มเดียวในเบราว์เซอร์
+          พร้อมล้างข้อมูล EXIF/GPS จากรูปภาพ
         </p>
       </div>
 
       <PixelDropzone
         accept="image/jpeg,image/png,image/webp"
-        acceptLabel="JPG, PNG, WebP"
+        acceptLabel={`JPG, PNG, WebP (สูงสุด ${MAX_IMAGE_LABEL}/ไฟล์)`}
         files={files}
         onFilesSelected={handleFilesSelected}
         onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
@@ -160,9 +137,14 @@ export default function ImagesToPdfPage() {
           setFiles([]);
           setLootItem(null);
           setErrorMsg(null);
+          setInputErrors([]);
         }}
         accentColor="#7ee4e3"
       />
+
+      {inputErrors.map((msg, i) => (
+        <ToolNotice key={i}>{msg}</ToolNotice>
+      ))}
 
       {errorMsg && <ToolNotice>{errorMsg}</ToolNotice>}
 

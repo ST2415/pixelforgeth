@@ -6,12 +6,10 @@ import { formatClock, formatDuration } from '@/lib/timeFormat';
 
 export { formatDuration };
 
-// The engine is copied to /public/ffmpeg by scripts/copy-ffmpeg-core.mjs.
-// If the engine copy is missing, we fall back to a CDN (the worker must still be local).
-const ENGINE_SOURCES = [
-  '/ffmpeg',
-  'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm',
-];
+// The engine is copied to /public/ffmpeg by scripts/copy-ffmpeg-core.mjs
+// (run by npm install / npm run dev / npm run build through postinstall, predev, prebuild).
+// Everything is served from this site, so nothing is fetched from a third-party CDN.
+const ENGINE_BASE = '/ffmpeg';
 
 let instance: FFmpeg | null = null;
 let loading: Promise<FFmpeg> | null = null;
@@ -131,35 +129,29 @@ async function loadEngine(ffmpeg: FFmpeg, onStatus?: (text: string) => void) {
     throw new FfmpegEngineError('FFmpeg worker files are missing', missingWorker);
   }
 
-  let lastError: unknown = null;
+  try {
+    onStatus?.('กำลังปลุกเอนจิน FFmpeg ในเบราว์เซอร์...');
+    const coreURL = await downloadAsBlobUrl(`${ENGINE_BASE}/ffmpeg-core.js`, 'text/javascript');
+    const wasmURL = await downloadAsBlobUrl(`${ENGINE_BASE}/ffmpeg-core.wasm`, 'application/wasm');
 
-  for (const base of ENGINE_SOURCES) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        ffmpeg.terminate();
+        reject(new FfmpegEngineError('FFmpeg engine took too long to start'));
+      }, ENGINE_LOAD_TIMEOUT_MS);
+    });
     try {
-      onStatus?.('กำลังปลุกเอนจิน FFmpeg ในเบราว์เซอร์...');
-      const coreURL = await downloadAsBlobUrl(`${base}/ffmpeg-core.js`, 'text/javascript');
-      const wasmURL = await downloadAsBlobUrl(`${base}/ffmpeg-core.wasm`, 'application/wasm');
-
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const timeout = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-          ffmpeg.terminate();
-          reject(new FfmpegEngineError('FFmpeg engine took too long to start'));
-        }, ENGINE_LOAD_TIMEOUT_MS);
-      });
-      try {
-        await Promise.race([ffmpeg.load({ classWorkerURL: workerUrl(), coreURL, wasmURL }), timeout]);
-      } finally {
-        clearTimeout(timer);
-      }
-      return;
-    } catch (err) {
-      console.warn(`[ffmpeg] could not load the engine from ${base}`, err);
-      lastError = err;
-      if (err instanceof FfmpegEngineError) break; // a timeout will not get better with another source
+      await Promise.race([ffmpeg.load({ classWorkerURL: workerUrl(), coreURL, wasmURL }), timeout]);
+    } finally {
+      clearTimeout(timer);
     }
+    return;
+  } catch (err) {
+    console.warn('[ffmpeg] could not load the engine', err);
+    if (err instanceof FfmpegEngineError) throw err;
   }
 
-  if (lastError instanceof FfmpegEngineError) throw lastError;
   throw new FfmpegEngineError(
     'FFmpeg engine files are missing',
     ['/ffmpeg/ffmpeg-core.js', '/ffmpeg/ffmpeg-core.wasm']
@@ -170,7 +162,7 @@ async function loadEngine(ffmpeg: FFmpeg, onStatus?: (text: string) => void) {
 export function explainEngineError(err: unknown): string | null {
   if (!(err instanceof FfmpegEngineError)) return null;
   if (err.missing.length > 0) {
-    return `ไม่พบไฟล์เอนจินวิดีโอบนเซิร์ฟเวอร์: ${err.missing.join(', ')} — รัน node scripts/copy-ffmpeg-core.mjs (หรือ npm install) แล้วรีสตาร์ต npm run dev จากนั้นรีเฟรชหน้านี้`;
+    return `ไม่พบไฟล์เอนจินวิดีโอบนเซิร์ฟเวอร์: ${err.missing.join(', ')} — รัน npm install (หรือ npm run postinstall) เพื่อคัดลอกไฟล์ แล้วรีสตาร์ต dev server จากนั้นรีเฟรชหน้านี้`;
   }
   return 'เอนจิน FFmpeg เริ่มทำงานไม่สำเร็จภายใน 2 นาที ตรวจสอบว่ามีไฟล์ใน public/ffmpeg ครบ แล้วรีเฟรชหน้าและลองใหม่';
 }
@@ -217,12 +209,6 @@ export function resetFfmpeg() {
   instance = null;
   loading = null;
 }
-
-/** Biggest video we accept. The file is read from disk piece by piece, not loaded into RAM. */
-export const MAX_VIDEO_BYTES = 10 * 1024 * 1024 * 1024; // 10 GB
-export const MAX_VIDEO_LABEL = '10GB';
-/** From this size on we warn the user that the job will take a long time. */
-export const LARGE_VIDEO_BYTES = 1024 * 1024 * 1024; // 1 GB
 
 export interface MountedInput {
   /** Path to give to FFmpeg with -i */

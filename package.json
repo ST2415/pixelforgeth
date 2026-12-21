@@ -2,6 +2,10 @@
   "name": "pixelforgeth",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": "^22.13.0 || ^24.0.0 || >=26.0.0"
+  },
   "scripts": {
     "postinstall": "node scripts/copy-ffmpeg-core.mjs",
     "predev": "node scripts/copy-ffmpeg-core.mjs",
@@ -9,12 +13,13 @@
     "prebuild": "node scripts/copy-ffmpeg-core.mjs",
     "build": "next build --webpack",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@ffmpeg/core": "0.12.10",
     "@ffmpeg/ffmpeg": "^0.12.15",
-    "@ffmpeg/util": "^0.12.2",
     "jszip": "^3.10.1",
     "mediabunny": "^1.66.8",
     "next": "^16.5.3",
@@ -32,6 +37,7 @@
     "eslint-config-next": "16.5.3",
     "postcss": "^8.5.35",
     "tailwindcss": "^3.4.19",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "vitest": "^5.1.2"
   }
 }

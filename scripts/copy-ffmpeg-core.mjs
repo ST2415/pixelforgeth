@@ -18,6 +18,21 @@ const LICENSE_FILES = [
   ['legal/FFmpeg-SOURCE-OFFER.txt', 'SOURCE-OFFER.txt'],
 ];
 
+// Legal pages link to these files, so ship the notices with the site as well.
+const PUBLIC_LEGAL = 'public/legal';
+mkdirSync(PUBLIC_LEGAL, { recursive: true });
+for (const [from, to] of [
+  ['LICENSE', 'LICENSE.txt'],
+  ['SECURITY.md', 'SECURITY.txt'],
+  ['THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_NOTICES.txt'],
+]) {
+  if (existsSync(from)) cpSync(from, `${PUBLIC_LEGAL}/${to}`);
+}
+if (existsSync('legal/fonts')) {
+  cpSync('legal/fonts', `${PUBLIC_LEGAL}/fonts`, { recursive: true });
+}
+console.log(`[copy-ffmpeg-core] copied legal notices -> ${PUBLIC_LEGAL}`);
+
 if (!existsSync(SRC) || !existsSync(WORKER_SRC)) {
   console.warn('[copy-ffmpeg-core] @ffmpeg packages are not installed yet, skipping.');
   process.exit(0);
@@ -42,7 +57,7 @@ if (existsSync(PDFJS_SRC)) {
   mkdirSync(PDFJS_DEST, { recursive: true });
   cpSync(`${PDFJS_SRC}/build/pdf.worker.min.mjs`, `${PDFJS_DEST}/pdf.worker.min.mjs`);
   if (existsSync(`${PDFJS_SRC}/LICENSE`)) {
-    cpSync(`${PDFJS_SRC}/LICENSE`, `${PDFJS_DEST}/LICENSE`);
+    cpSync(`${PDFJS_SRC}/LICENSE`, `${PDFJS_DEST}/LICENSE.txt`);
   }
   for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) {
     if (existsSync(`${PDFJS_SRC}/${dir}`)) {

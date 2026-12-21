@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { Press_Start_2P, IBM_Plex_Sans_Thai, Prompt } from 'next/font/google';
 import './globals.css';
 import { SoundProvider } from '@/components/context/SoundContext';
@@ -61,10 +62,23 @@ export default function RootLayout({
               <div className="bg-[#7ee4e3]" />
               <div className="bg-[#99ff88]" />
             </div>
-            <div className="max-w-[1440px] mx-auto py-4 px-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs sm:text-sm text-[#a7b1c1]">
-              <div className="flex items-center gap-2">
-                <span className="font-pixel text-[10px] text-[#ffd780]">PIXELFORGETH.COM</span>
-                <span>© 2026 — 16-Bit Client-Side File Forge</span>
+            <div className="max-w-[1440px] mx-auto py-4 px-6 flex flex-col gap-3 text-xs sm:text-sm text-[#a7b1c1]">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-pixel text-[10px] text-[#ffd780]">PIXELFORGETH.COM</span>
+                  <span>© 2026 — 16-Bit Client-Side File Forge</span>
+                </div>
+                <nav aria-label="นโยบายและกฎหมาย" className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <Link href="/privacy" className="hover:text-white hover:underline">
+                    ความเป็นส่วนตัว
+                  </Link>
+                  <Link href="/terms" className="hover:text-white hover:underline">
+                    ข้อกำหนดการใช้งาน
+                  </Link>
+                  <Link href="/legal" className="hover:text-white hover:underline">
+                    ลิขสิทธิ์และสัญญาอนุญาต
+                  </Link>
+                </nav>
               </div>
               <div className="flex items-center gap-2 text-[#99ff88]">
                 <span>🛡️ ไฟล์ทั้งหมดประมวลผลในเบราว์เซอร์ของคุณ 100% ไม่มีการส่งขึ้นเซิร์ฟเวอร์</span>

@@ -1,6 +1,6 @@
 import React from 'react';
 import { formatBytes } from '@/lib/formatBytes';
-import { LARGE_VIDEO_BYTES } from '@/lib/ffmpegLoader';
+import { LARGE_VIDEO_BYTES } from '@/lib/inputLimits';
 import { ToolNotice } from '@/components/ui/ToolNotice';
 
 /** Shown when a chosen video is big, so nobody is surprised by the waiting time. */

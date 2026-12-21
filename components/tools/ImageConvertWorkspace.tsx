@@ -16,6 +16,7 @@ import {
   fileExt,
   forgeImage,
 } from '@/lib/imageForge';
+import { MAX_IMAGE_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
 
 const FORMATS: OutputMime[] = ['image/jpeg', 'image/png', 'image/webp'];
 
@@ -40,8 +41,12 @@ export function ImageConvertWorkspace() {
   const handleFilesSelected = (incoming: File[]) => {
     const images = incoming.filter((f) => f.type.startsWith('image/'));
     const skipped = incoming.length - images.length;
-    setErrors(skipped > 0 ? [`ข้าม ${skipped} ไฟล์ที่ไม่ใช่รูปภาพ`] : []);
-    setFiles((prev) => [...prev, ...images]);
+    const { accepted, messages } = partitionByInputLimit(images, 'image');
+    setErrors([
+      ...(skipped > 0 ? [`ข้าม ${skipped} ไฟล์ที่ไม่ใช่รูปภาพ`] : []),
+      ...messages,
+    ]);
+    setFiles((prev) => [...prev, ...accepted]);
   };
 
   const handleStart = async () => {
@@ -101,7 +106,7 @@ export function ImageConvertWorkspace() {
 
       <PixelDropzone
         accept="image/*"
-        acceptLabel="JPG, PNG, WebP, GIF, BMP"
+        acceptLabel={`JPG, PNG, WebP, GIF, BMP (สูงสุด ${MAX_IMAGE_LABEL}/ไฟล์)`}
         files={files}
         onFilesSelected={handleFilesSelected}
         onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}

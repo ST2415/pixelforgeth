@@ -6,7 +6,9 @@ import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
 import { ForgedLootItem } from '@/components/ui/LootCard';
 import { ForgeResults } from '@/components/ui/ForgeResults';
+import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
+import { MAX_PDF_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
 
 export default function MergePdfPage() {
   const [files, setFiles] = useState<File[]>([]);
@@ -19,11 +21,12 @@ export default function MergePdfPage() {
   const { playHammer, playLevelUp } = useSound();
 
   const handleFilesSelected = (incoming: File[]) => {
-    setErrorMsg(null);
-    const validPdfs = incoming.filter(
+    const pdfs = incoming.filter(
       (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
     );
-    setFiles((prev) => [...prev, ...validPdfs]);
+    const { accepted, messages } = partitionByInputLimit(pdfs, 'pdf');
+    setErrorMsg(messages.length > 0 ? messages.join(' ') : null);
+    setFiles((prev) => [...prev, ...accepted]);
   };
 
   const handleMergePdf = async () => {
@@ -97,7 +100,7 @@ export default function MergePdfPage() {
 
       <PixelDropzone
         accept="application/pdf,.pdf"
-        acceptLabel="PDF (เลือกอย่างน้อย 2 ไฟล์)"
+        acceptLabel={`PDF (สูงสุด ${MAX_PDF_LABEL}/ไฟล์, เลือกอย่างน้อย 2 ไฟล์)`}
         files={files}
         onFilesSelected={handleFilesSelected}
         onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
@@ -109,11 +112,7 @@ export default function MergePdfPage() {
         accentColor="#7ee4e3"
       />
 
-      {errorMsg && (
-        <div className="rpg-panel p-4 border-[#ffd780] text-xs sm:text-sm text-[#ffd780]">
-          ⚠️ {errorMsg}
-        </div>
-      )}
+      {errorMsg && <ToolNotice>{errorMsg}</ToolNotice>}
 
       <div className="rpg-window p-5 sm:p-6 space-y-4">
         <div className="bg-[#1d1f29] p-4 border-2 border-[#36384a]">

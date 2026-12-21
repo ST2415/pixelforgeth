@@ -9,17 +9,18 @@ const SEGMENTS = 10;
 export function GameHud() {
   const { level, hydrated } = useGame();
   const [flash, setFlash] = useState(false);
-  const prevXp = useRef(level.xp);
+  const prevXp = useRef<number | null>(null);
 
   useEffect(() => {
-    if (level.xp > prevXp.current) {
-      setFlash(true);
-      const t = window.setTimeout(() => setFlash(false), 650);
-      prevXp.current = level.xp;
-      return () => window.clearTimeout(t);
-    }
+    if (!hydrated) return;
+    const prev = prevXp.current;
     prevXp.current = level.xp;
-  }, [level.xp]);
+    if (prev === null || level.xp <= prev) return;
+
+    setFlash(true);
+    const t = window.setTimeout(() => setFlash(false), 650);
+    return () => window.clearTimeout(t);
+  }, [hydrated, level.xp]);
 
   const filled = Math.floor((level.pct / 100) * SEGMENTS);
   const hasPartial = filled < SEGMENTS && level.pct / 10 > filled;

@@ -9,10 +9,8 @@ import { ToolHeader } from '@/components/ui/ToolHeader';
 import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
 import { LargeVideoNotice } from '@/components/ui/LargeVideoNotice';
-import { formatBytes } from '@/lib/formatBytes';
+import { MAX_VIDEO_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
 import {
-  MAX_VIDEO_BYTES,
-  MAX_VIDEO_LABEL,
   clearFfmpegLog,
   etaText,
   explainEngineError,
@@ -74,15 +72,11 @@ export function VideoConvertWorkspace() {
 
   const handleFilesSelected = (incoming: File[]) => {
     setErrorMsg(null);
-    const valid = incoming.filter((f) => {
-      const isVideo = f.type.startsWith('video/') || /\.(mp4|webm|mov|mkv|avi)$/i.test(f.name);
-      if (!isVideo) return false;
-      if (f.size > MAX_VIDEO_BYTES) {
-        setErrorMsg(`ไฟล์ "${f.name}" (${formatBytes(f.size)}) ใหญ่เกิน ${MAX_VIDEO_LABEL} ที่รองรับ`);
-        return false;
-      }
-      return true;
-    });
+    const videos = incoming.filter(
+      (f) => f.type.startsWith('video/') || /\.(mp4|webm|mov|mkv|avi)$/i.test(f.name)
+    );
+    const { accepted: valid, messages } = partitionByInputLimit(videos, 'video');
+    if (messages.length > 0) setErrorMsg(messages.join(' '));
     setFiles((prev) => [...prev, ...valid]);
     // Start preparing the FFmpeg engine now, so it is ready when the user presses start.
     if (valid.length > 0) warmUpFfmpeg();

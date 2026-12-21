@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { LootCard, ForgedLootItem } from '@/components/ui/LootCard';
 import { ForgeSummary } from '@/components/ui/ForgeSummary';
+import { ToolNotice } from '@/components/ui/ToolNotice';
 import { downloadAsZip } from '@/lib/zipHelper';
 import { useSound } from '@/components/context/SoundContext';
 
@@ -29,20 +30,32 @@ export function ForgeResults({
 }: ForgeResultsProps) {
   const { playClick } = useSound();
   const [zipping, setZipping] = useState(false);
+  // Keep the failed item list with the error so a new result set hides stale errors.
+  const [zipError, setZipError] = useState<{ items: ForgedLootItem[]; message: string } | null>(
+    null
+  );
 
   if (items.length === 0) return null;
 
   const visible = items.slice(0, maxVisible);
   const hiddenCount = items.length - visible.length;
+  const zipErrorMessage = zipError?.items === items ? zipError.message : null;
 
   const handleZip = async () => {
     playClick();
     setZipping(true);
+    setZipError(null);
     try {
       await downloadAsZip(
         items.map((item) => ({ filename: item.outputName, blob: item.blob })),
         zipName
       );
+    } catch (err) {
+      console.error(err);
+      setZipError({
+        items,
+        message: 'แพ็กไฟล์ ZIP ไม่สำเร็จ เบราว์เซอร์อาจมีหน่วยความจำไม่พอ ลองดาวน์โหลดทีละไฟล์',
+      });
     } finally {
       setZipping(false);
     }
@@ -73,6 +86,8 @@ export function ForgeResults({
           </button>
         </div>
       )}
+
+      {zipErrorMessage && <ToolNotice>{zipErrorMessage}</ToolNotice>}
 
       <div className="space-y-3">
         {visible.map((item) => (

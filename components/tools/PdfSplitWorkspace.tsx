@@ -10,6 +10,11 @@ import { ToolHeader } from '@/components/ui/ToolHeader';
 import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
 import { parsePageRanges, rangeLabel } from '@/lib/pdfRanges';
+import {
+  MAX_PDF_LABEL,
+  exceedsInputLimit,
+  inputTooLargeMessage,
+} from '@/lib/inputLimits';
 
 type SplitMode = 'each' | 'range' | 'chunk';
 
@@ -50,6 +55,11 @@ export function PdfSplitWorkspace() {
     if (!pdf) {
       setFile(null);
       setErrorMsg('กรุณาเลือกไฟล์ PDF');
+      return;
+    }
+    if (exceedsInputLimit(pdf, 'pdf')) {
+      setFile(null);
+      setErrorMsg(inputTooLargeMessage(pdf, 'pdf'));
       return;
     }
     setFile(pdf);
@@ -170,7 +180,7 @@ export function PdfSplitWorkspace() {
 
       <PixelDropzone
         accept="application/pdf,.pdf"
-        acceptLabel="PDF (ทีละ 1 ไฟล์)"
+        acceptLabel={`PDF (สูงสุด ${MAX_PDF_LABEL}, ทีละ 1 ไฟล์)`}
         multiple={false}
         files={file ? [file] : []}
         onFilesSelected={handleFilesSelected}

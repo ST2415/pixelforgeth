@@ -7,13 +7,11 @@ import { ForgedLootItem } from '@/components/ui/LootCard';
 import { ForgeResults } from '@/components/ui/ForgeResults';
 import { useSound } from '@/components/context/SoundContext';
 import { LargeVideoNotice } from '@/components/ui/LargeVideoNotice';
-import { formatBytes } from '@/lib/formatBytes';
 import { formatClock } from '@/lib/timeFormat';
+import { MAX_VIDEO_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
 import { isTurboSupported, startTurboTranscode } from '@/lib/turboTranscode';
 import type { TurboJob } from '@/lib/turboTranscode';
 import {
-  MAX_VIDEO_BYTES,
-  MAX_VIDEO_LABEL,
   clearFfmpegLog,
   etaText,
   explainEngineError,
@@ -64,14 +62,11 @@ export function VideoCompressWorkspace() {
 
   const handleFilesSelected = (incoming: File[]) => {
     setErrorMsg(null);
-    const validVideos = incoming.filter((f) => {
-      if (!f.type.startsWith('video/') && !/\.(mp4|mov|mkv|webm|avi|m4v)$/i.test(f.name)) return false;
-      if (f.size > MAX_VIDEO_BYTES) {
-        setErrorMsg(`ไฟล์ "${f.name}" (${formatBytes(f.size)}) ใหญ่เกิน ${MAX_VIDEO_LABEL} ที่รองรับ`);
-        return false;
-      }
-      return true;
-    });
+    const videos = incoming.filter(
+      (f) => f.type.startsWith('video/') || /\.(mp4|mov|mkv|webm|avi|m4v)$/i.test(f.name)
+    );
+    const { accepted: validVideos, messages } = partitionByInputLimit(videos, 'video');
+    if (messages.length > 0) setErrorMsg(messages.join(' '));
     setFiles((prev) => [...prev, ...validVideos]);
     // Turbo needs no download. If this browser cannot use it, prepare FFmpeg in the background.
     if (validVideos.length > 0 && !isTurboSupported()) warmUpFfmpeg();
