@@ -18,7 +18,12 @@ import {
   readImageSize,
   sameFormatMime,
 } from '@/lib/imageForge';
-import { MAX_IMAGE_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
+import {
+  MAX_CANVAS_PIXELS_LABEL,
+  MAX_IMAGE_LABEL,
+  partitionByInputLimit,
+} from '@/lib/inputLimits';
+import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
 
 type ResizeMode = 'fit' | 'percent' | 'exact';
 type FormatChoice = 'keep' | OutputMime;
@@ -63,11 +68,13 @@ export function ImageResizeWorkspace() {
     const images = incoming.filter((f) => f.type.startsWith('image/'));
     const skipped = incoming.length - images.length;
     const { accepted, messages } = partitionByInputLimit(images, 'image');
+    const limited = partitionByBatchLimit(accepted, files.length, 'image');
     setErrors([
       ...(skipped > 0 ? [`ข้าม ${skipped} ไฟล์ที่ไม่ใช่รูปภาพ`] : []),
       ...messages,
+      ...(limited.message ? [limited.message] : []),
     ]);
-    setFiles((prev) => [...prev, ...accepted]);
+    setFiles((prev) => [...prev, ...limited.accepted]);
   };
 
   const toInt = (text: string) => {
@@ -200,7 +207,7 @@ export function ImageResizeWorkspace() {
 
       <PixelDropzone
         accept="image/*"
-        acceptLabel={`JPG, PNG, WebP (สูงสุด ${MAX_IMAGE_LABEL}/ไฟล์)`}
+        acceptLabel={`JPG, PNG, WebP (สูงสุด ${MAX_IMAGE_LABEL}/ไฟล์ • ${maxBatchFilesLabel('image')})`}
         files={files}
         onFilesSelected={handleFilesSelected}
         onRemoveFile={(idx) => {
@@ -424,6 +431,7 @@ export function ImageResizeWorkspace() {
 
         <ToolNotice tone="info">
           ภาพใหม่ถูกวาดลงผืนผ้าใบเปล่า จึงล้างข้อมูล EXIF ทั้งหมดอัตโนมัติ ทั้งพิกัด GPS ชื่อรุ่นกล้อง และวันเวลาที่ถ่าย
+          • ขนาดผลลัพธ์ไม่เกิน {MAX_CANVAS_PIXELS_LABEL} • อัปโหลดได้สูงสุด {maxBatchFilesLabel('image')} และไม่เกิน {MAX_IMAGE_LABEL}/ไฟล์
         </ToolNotice>
 
         <button

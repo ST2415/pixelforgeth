@@ -6,6 +6,9 @@ export type InputKind = 'image' | 'pdf' | 'video';
 export const MAX_IMAGE_BYTES = 50 * 1024 * 1024; // 50 MB
 export const MAX_IMAGE_LABEL = '50MB';
 export const MAX_IMAGE_SIDE = 16384;
+/** Canvas allocations above this many pixels risk filling mobile memory and crashing the tab. */
+export const MAX_CANVAS_PIXELS = 100_000_000;
+export const MAX_CANVAS_PIXELS_LABEL = '100 ล้านพิกเซล';
 
 /** PDFs are loaded into memory as a whole by pdf-lib / pdf.js. */
 export const MAX_PDF_BYTES = 200 * 1024 * 1024; // 200 MB

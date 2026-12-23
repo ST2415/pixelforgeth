@@ -3,16 +3,16 @@
 PixelForgeth is built with open-source software and web fonts. The notices below summarize
 the third-party components distributed with or bundled into the application. Full license
 texts for the components shipped as static files are also copied next to those files
-(`public/ffmpeg/`, `public/pdfjs/`) and/or kept in `legal/`.
+(`public/ffmpeg/<hash>/`, `public/pdfjs/<hash>/`) and kept at stable paths in `public/legal/` and `legal/`.
 
 ## Runtime engines and libraries
 
 | Component | Version | License | Notes |
 |---|---|---|---|
-| [`@ffmpeg/core`](https://www.npmjs.com/package/@ffmpeg/core) | 0.12.10 | **GPL-2.0-or-later** | WebAssembly FFmpeg core (`ffmpeg-core.js`, `ffmpeg-core.wasm`), copied to `public/ffmpeg/` by `scripts/copy-ffmpeg-core.mjs`. License text: `legal/FFmpeg-COPYING.GPLv2.txt`. Source offer: `legal/FFmpeg-SOURCE-OFFER.txt`. |
-| [`@ffmpeg/ffmpeg`](https://www.npmjs.com/package/@ffmpeg/ffmpeg) | 0.12.15 | MIT | Worker files (`worker.js`, `const.js`, `errors.js`) copied to `public/ffmpeg/`. |
+| [`@ffmpeg/core`](https://www.npmjs.com/package/@ffmpeg/core) | 0.12.10 | **GPL-2.0-or-later** | WebAssembly FFmpeg core (`ffmpeg-core.js`, `ffmpeg-core.wasm`), copied to `public/ffmpeg/<hash>/` by `scripts/copy-ffmpeg-core.mjs`. License text: `legal/FFmpeg-COPYING.GPLv2.txt` (served at `/legal/FFmpeg-GPL-2.0.txt`). Source offer: `legal/FFmpeg-SOURCE-OFFER.txt` (served at `/legal/FFmpeg-SOURCE-OFFER.txt`). |
+| [`@ffmpeg/ffmpeg`](https://www.npmjs.com/package/@ffmpeg/ffmpeg) | 0.12.15 | MIT | Worker files (`worker.js`, `const.js`, `errors.js`) copied to `public/ffmpeg/<hash>/`. |
 | [`mediabunny`](https://www.npmjs.com/package/mediabunny) | 1.66.8 | MPL-2.0 | Bundled into the client for fast WebCodecs transcoding. |
-| [`pdfjs-dist`](https://www.npmjs.com/package/pdfjs-dist) | 6.5.438 | Apache-2.0 | PDF rendering in the PDF compress tool. License text copied to `public/pdfjs/LICENSE.txt`. |
+| [`pdfjs-dist`](https://www.npmjs.com/package/pdfjs-dist) | 6.5.438 | Apache-2.0 | PDF rendering in the PDF compress tool. License text copied to `public/pdfjs/<hash>/LICENSE.txt` and `/legal/PDFJS-LICENSE.txt`. |
 | [`pdf-lib`](https://www.npmjs.com/package/pdf-lib) | 1.17.1 | MIT | PDF creation, merging, splitting and compression. |
 | [`jszip`](https://www.npmjs.com/package/jszip) | 3.10.2 | MIT OR GPL-3.0-or-later | ZIP packaging of results (used under the MIT option). |
 

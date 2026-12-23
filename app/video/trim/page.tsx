@@ -9,6 +9,7 @@ import { useSound } from '@/components/context/SoundContext';
 import { LargeVideoNotice } from '@/components/ui/LargeVideoNotice';
 import { formatClock } from '@/lib/timeFormat';
 import { MAX_VIDEO_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
+import { singleFileNotice } from '@/lib/limits';
 import { isTurboSupported, startTurboTranscode } from '@/lib/turboTranscode';
 import type { TurboJob } from '@/lib/turboTranscode';
 import {
@@ -72,12 +73,17 @@ export default function TrimVideoPage() {
   }, []);
 
   const handleFilesSelected = (incoming: File[]) => {
-    setErrorMsg(null);
     const videos = incoming.filter(
       (f) => f.type.startsWith('video/') || /\.(mp4|mov|mkv|webm|avi|m4v)$/i.test(f.name)
     );
+    const skipped = incoming.length - videos.length;
     const { accepted, messages } = partitionByInputLimit(videos, 'video');
-    if (messages.length > 0) setErrorMsg(messages.join(' '));
+    const notices = [
+      ...(skipped > 0 ? [`ข้าม ${skipped} ไฟล์ที่ไม่ใช่วิดีโอ`] : []),
+      ...messages,
+      ...(videos.length > 1 ? [singleFileNotice()] : []),
+    ];
+    setErrorMsg(notices.length > 0 ? notices.join(' ') : null);
     setFiles(accepted.slice(0, 1)); // ตัดทีละ 1 ไฟล์
     // FFmpeg is needed for fast mode, or when Turbo is not available. Prepare it in the background.
     if (accepted.length > 0 && (fastMode || !isTurboSupported())) warmUpFfmpeg();
@@ -265,13 +271,13 @@ export default function TrimVideoPage() {
           🎬 ตัดช่วงวิดีโอ (Trim Video)
         </h1>
         <p className="text-sm text-[#a7b1c1] mt-1">
-          กำหนดวินาทีเริ่มต้นและสิ้นสุดเพื่อตัดเฉพาะช่วงเวลาที่ต้องการในเบราว์เซอร์ 100%
+          กำหนดวินาทีเริ่มต้นและสิ้นสุดเพื่อตัดเฉพาะช่วงเวลาที่ต้องการในเบราว์เซอร์ 100% (สูงสุด {MAX_VIDEO_LABEL}/ไฟล์ • ทีละ 1 ไฟล์)
         </p>
       </div>
 
       <PixelDropzone
         accept="video/*"
-        acceptLabel={`MP4, WebM, MOV (สูงสุด ${MAX_VIDEO_LABEL})`}
+        acceptLabel={`MP4, WebM, MOV (สูงสุด ${MAX_VIDEO_LABEL}/ไฟล์ • ทีละ 1 ไฟล์)`}
         multiple={false}
         files={files}
         onFilesSelected={handleFilesSelected}

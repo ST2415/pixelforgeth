@@ -46,8 +46,8 @@ export default function LegalPageRoute() {
           <li>
             <strong>@ffmpeg/core 0.12.10</strong> — GPL-2.0-or-later (เอนจิน FFmpeg WebAssembly
             สำหรับประมวลผลวิดีโอ) ดู{' '}
-            <a href="/ffmpeg/LICENSE-GPL-2.0.txt">ข้อความสัญญาอนุญาต GPL-2.0</a> และ{' '}
-            <a href="/ffmpeg/SOURCE-OFFER.txt">ข้อเสนอซอร์สโค้ดต้นฉบับ</a>
+            <a href="/legal/FFmpeg-GPL-2.0.txt">ข้อความสัญญาอนุญาต GPL-2.0</a> และ{' '}
+            <a href="/legal/FFmpeg-SOURCE-OFFER.txt">ข้อเสนอซอร์สโค้ดต้นฉบับ</a>
           </li>
           <li>
             <strong>@ffmpeg/ffmpeg 0.12.15</strong> — MIT (ตัวโหลดและ worker ของ FFmpeg)
@@ -57,7 +57,7 @@ export default function LegalPageRoute() {
           </li>
           <li>
             <strong>pdfjs-dist 6.5.438</strong> — Apache-2.0 (การเรนเดอร์ PDF) ดู{' '}
-            <a href="/pdfjs/LICENSE.txt">ข้อความสัญญาอนุญาต Apache-2.0</a>
+            <a href="/legal/PDFJS-LICENSE.txt">ข้อความสัญญาอนุญาต Apache-2.0</a>
           </li>
           <li>
             <strong>pdf-lib 1.17.1</strong> — MIT (สร้าง รวม แยก และบีบอัด PDF)

@@ -10,6 +10,7 @@ import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
 import { LargeVideoNotice } from '@/components/ui/LargeVideoNotice';
 import { MAX_VIDEO_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
+import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
 import {
   clearFfmpegLog,
   etaText,
@@ -81,15 +82,21 @@ export function VideoConvertWorkspace() {
   }, []);
 
   const handleFilesSelected = (incoming: File[]) => {
-    setErrorMsg(null);
     const videos = incoming.filter(
       (f) => f.type.startsWith('video/') || /\.(mp4|webm|mov|mkv|avi)$/i.test(f.name)
     );
-    const { accepted: valid, messages } = partitionByInputLimit(videos, 'video');
-    if (messages.length > 0) setErrorMsg(messages.join(' '));
-    setFiles((prev) => [...prev, ...valid]);
+    const skipped = incoming.length - videos.length;
+    const { accepted: validVideos, messages } = partitionByInputLimit(videos, 'video');
+    const limited = partitionByBatchLimit(validVideos, files.length, 'video');
+    const notices = [
+      ...(skipped > 0 ? [`ข้าม ${skipped} ไฟล์ที่ไม่ใช่วิดีโอ`] : []),
+      ...messages,
+      ...(limited.message ? [limited.message] : []),
+    ];
+    setErrorMsg(notices.length > 0 ? notices.join(' ') : null);
+    setFiles((prev) => [...prev, ...limited.accepted]);
     // Start preparing the FFmpeg engine now, so it is ready when the user presses start.
-    if (valid.length > 0) warmUpFfmpeg();
+    if (limited.accepted.length > 0) warmUpFfmpeg();
   };
 
   const handleStart = async () => {
@@ -243,14 +250,14 @@ export function VideoConvertWorkspace() {
         category="video"
         titleTh="วิดีโอเป็น MP3 / GIF"
         titleEn="VIDEO TO MP3 / GIF"
-        description="สกัดไฟล์เสียง MP3 ออกจากวิดีโอ หรือหลอมคลิปสั้นให้เป็นภาพเคลื่อนไหว GIF ในเบราว์เซอร์ 100%"
+        description={`สกัดไฟล์เสียง MP3 ออกจากวิดีโอ หรือหลอมคลิปสั้นให้เป็นภาพเคลื่อนไหว GIF ในเบราว์เซอร์ 100% (สูงสุด ${MAX_VIDEO_LABEL}/ไฟล์ • ${maxBatchFilesLabel('video')})`}
         badge="FFMPEG.WASM • LOCAL"
         badgeColor="#ffd780"
       />
 
       <PixelDropzone
         accept="video/*,.mkv,.avi"
-        acceptLabel={`MP4, WebM, MOV (สูงสุด ${MAX_VIDEO_LABEL})`}
+        acceptLabel={`MP4, WebM, MOV (สูงสุด ${MAX_VIDEO_LABEL}/ไฟล์ • ${maxBatchFilesLabel('video')})`}
         files={files}
         onFilesSelected={handleFilesSelected}
         onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}

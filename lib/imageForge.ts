@@ -1,4 +1,4 @@
-import { MAX_IMAGE_SIDE } from '@/lib/inputLimits';
+import { MAX_CANVAS_PIXELS, MAX_CANVAS_PIXELS_LABEL, MAX_IMAGE_SIDE } from '@/lib/inputLimits';
 
 export type OutputMime = 'image/jpeg' | 'image/png' | 'image/webp';
 
@@ -105,6 +105,11 @@ export async function forgeImage(
     if (width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE) {
       throw new ForgeImageError(
         `ขนาดผลลัพธ์ ${width}×${height}px ใหญ่เกินไป (สูงสุด ${MAX_IMAGE_SIDE}px ต่อด้าน)`
+      );
+    }
+    if (width * height > MAX_CANVAS_PIXELS) {
+      throw new ForgeImageError(
+        `ขนาดผลลัพธ์ ${width}×${height}px (${(width * height).toLocaleString('en-US')} พิกเซล) เกินขีดจำกัด ${MAX_CANVAS_PIXELS_LABEL} ลองลดขนาดภาพลงก่อน`
       );
     }
 

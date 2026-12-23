@@ -2,14 +2,15 @@
 
 import { FFmpeg } from '@ffmpeg/ffmpeg';
 import type { FFFSType } from '@ffmpeg/ffmpeg';
+import { getAssetManifest } from '@/lib/assetManifest';
 import { formatClock, formatDuration } from '@/lib/timeFormat';
 
 export { formatDuration };
 
-// The engine is copied to /public/ffmpeg by scripts/copy-ffmpeg-core.mjs
+// The engine is copied to /public/ffmpeg/<hash> by scripts/copy-ffmpeg-core.mjs
 // (run by npm install / npm run dev / npm run build through postinstall, predev, prebuild).
+// The current hash comes from public/asset-manifest.json, with an unversioned fallback.
 // Everything is served from this site, so nothing is fetched from a third-party CDN.
-const ENGINE_BASE = '/ffmpeg';
 
 let instance: FFmpeg | null = null;
 let pendingInstance: FFmpeg | null = null;
@@ -93,8 +94,8 @@ export function clearFfmpegLog() {
 
 // The worker must be a real URL on this site. (A path like "/ffmpeg/worker.js" would be
 // turned into a file:// address by the bundler, so we build the full address ourselves.)
-function workerUrl(): string {
-  return new URL('/ffmpeg/worker.js', window.location.origin).href;
+function workerUrl(base: string): string {
+  return new URL(`${base}/worker.js`, window.location.origin).href;
 }
 
 /** The engine could not start. `missing` lists files that were not found on the server. */
@@ -108,8 +109,10 @@ export class FfmpegEngineError extends Error {
 }
 
 const ENGINE_LOAD_TIMEOUT_MS = 120_000;
-// The worker is always loaded from this site, so these files must exist in /public/ffmpeg.
-const WORKER_FILES = ['/ffmpeg/worker.js', '/ffmpeg/const.js', '/ffmpeg/errors.js'];
+// The worker is always loaded from this site, so these files must exist under the resolved asset base.
+function workerFiles(base: string): string[] {
+  return [`${base}/worker.js`, `${base}/const.js`, `${base}/errors.js`];
+}
 
 async function fileExists(url: string): Promise<boolean> {
   try {
@@ -132,9 +135,13 @@ async function downloadAsBlobUrl(url: string, mime: string): Promise<string> {
 }
 
 async function loadEngine(ffmpeg: FFmpeg, onStatus?: (text: string) => void) {
+  const { ffmpegBase } = await getAssetManifest();
+
   // Without the worker files the browser waits forever and shows no error,
   // so we check them first and say clearly what is missing.
-  const checks = await Promise.all(WORKER_FILES.map(async (f) => ((await fileExists(f)) ? null : f)));
+  const checks = await Promise.all(
+    workerFiles(ffmpegBase).map(async (f) => ((await fileExists(f)) ? null : f))
+  );
   const missingWorker = checks.filter((f): f is string => f !== null);
   if (missingWorker.length > 0) {
     throw new FfmpegEngineError('FFmpeg worker files are missing', missingWorker);
@@ -144,8 +151,8 @@ async function loadEngine(ffmpeg: FFmpeg, onStatus?: (text: string) => void) {
   let wasmURL: string | null = null;
   try {
     onStatus?.('กำลังปลุกเอนจิน FFmpeg ในเบราว์เซอร์...');
-    coreURL = await downloadAsBlobUrl(`${ENGINE_BASE}/ffmpeg-core.js`, 'text/javascript');
-    wasmURL = await downloadAsBlobUrl(`${ENGINE_BASE}/ffmpeg-core.wasm`, 'application/wasm');
+    coreURL = await downloadAsBlobUrl(`${ffmpegBase}/ffmpeg-core.js`, 'text/javascript');
+    wasmURL = await downloadAsBlobUrl(`${ffmpegBase}/ffmpeg-core.wasm`, 'application/wasm');
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, reject) => {
@@ -155,7 +162,10 @@ async function loadEngine(ffmpeg: FFmpeg, onStatus?: (text: string) => void) {
       }, ENGINE_LOAD_TIMEOUT_MS);
     });
     try {
-      await Promise.race([ffmpeg.load({ classWorkerURL: workerUrl(), coreURL, wasmURL }), timeout]);
+      await Promise.race([
+        ffmpeg.load({ classWorkerURL: workerUrl(ffmpegBase), coreURL, wasmURL }),
+        timeout,
+      ]);
     } finally {
       clearTimeout(timer);
     }
@@ -168,10 +178,10 @@ async function loadEngine(ffmpeg: FFmpeg, onStatus?: (text: string) => void) {
     if (wasmURL) URL.revokeObjectURL(wasmURL);
   }
 
-  throw new FfmpegEngineError(
-    'FFmpeg engine files are missing',
-    ['/ffmpeg/ffmpeg-core.js', '/ffmpeg/ffmpeg-core.wasm']
-  );
+  throw new FfmpegEngineError('FFmpeg engine files are missing', [
+    `${ffmpegBase}/ffmpeg-core.js`,
+    `${ffmpegBase}/ffmpeg-core.wasm`,
+  ]);
 }
 
 /** A clear Thai message when the engine could not start, otherwise null. */
@@ -180,7 +190,7 @@ export function explainEngineError(err: unknown): string | null {
   if (err.missing.length > 0) {
     return `ไม่พบไฟล์เอนจินวิดีโอบนเซิร์ฟเวอร์: ${err.missing.join(', ')} — รัน npm install (หรือ npm run postinstall) เพื่อคัดลอกไฟล์ แล้วรีสตาร์ต dev server จากนั้นรีเฟรชหน้านี้`;
   }
-  return 'เอนจิน FFmpeg เริ่มทำงานไม่สำเร็จภายใน 2 นาที ตรวจสอบว่ามีไฟล์ใน public/ffmpeg ครบ แล้วรีเฟรชหน้าและลองใหม่';
+  return 'เอนจิน FFmpeg เริ่มทำงานไม่สำเร็จภายใน 2 นาที ตรวจสอบว่ามีไฟล์ใต้ public/ffmpeg/<hash> และ public/asset-manifest.json ครบ แล้วรีเฟรชหน้าและลองใหม่';
 }
 
 /** One shared FFmpeg for the whole site. The engine downloads only once. */

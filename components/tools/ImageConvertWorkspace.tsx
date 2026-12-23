@@ -16,7 +16,12 @@ import {
   fileExt,
   forgeImage,
 } from '@/lib/imageForge';
-import { MAX_IMAGE_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
+import {
+  MAX_CANVAS_PIXELS_LABEL,
+  MAX_IMAGE_LABEL,
+  partitionByInputLimit,
+} from '@/lib/inputLimits';
+import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
 
 const FORMATS: OutputMime[] = ['image/jpeg', 'image/png', 'image/webp'];
 
@@ -42,11 +47,13 @@ export function ImageConvertWorkspace() {
     const images = incoming.filter((f) => f.type.startsWith('image/'));
     const skipped = incoming.length - images.length;
     const { accepted, messages } = partitionByInputLimit(images, 'image');
+    const limited = partitionByBatchLimit(accepted, files.length, 'image');
     setErrors([
       ...(skipped > 0 ? [`ข้าม ${skipped} ไฟล์ที่ไม่ใช่รูปภาพ`] : []),
       ...messages,
+      ...(limited.message ? [limited.message] : []),
     ]);
-    setFiles((prev) => [...prev, ...accepted]);
+    setFiles((prev) => [...prev, ...limited.accepted]);
   };
 
   const handleStart = async () => {
@@ -106,7 +113,7 @@ export function ImageConvertWorkspace() {
 
       <PixelDropzone
         accept="image/*"
-        acceptLabel={`JPG, PNG, WebP, GIF, BMP (สูงสุด ${MAX_IMAGE_LABEL}/ไฟล์)`}
+        acceptLabel={`JPG, PNG, WebP, GIF, BMP (สูงสุด ${MAX_IMAGE_LABEL}/ไฟล์ • ${maxBatchFilesLabel('image')})`}
         files={files}
         onFilesSelected={handleFilesSelected}
         onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
@@ -117,6 +124,12 @@ export function ImageConvertWorkspace() {
         }}
         accentColor="#42a5f5"
       />
+
+      <ToolNotice tone="info">
+        แปลงภาพผ่าน Canvas ได้ไม่เกิน {MAX_CANVAS_PIXELS_LABEL}/ภาพ
+        • อัปโหลดได้สูงสุด {maxBatchFilesLabel('image')} และไม่เกิน {MAX_IMAGE_LABEL}/ไฟล์
+        • ภาพทุกไฟล์ถูกล้าง EXIF/GPS/Metadata ก่อนบันทึก
+      </ToolNotice>
 
       {errors.map((msg, i) => (
         <ToolNotice key={i}>{msg}</ToolNotice>

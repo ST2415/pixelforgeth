@@ -8,10 +8,25 @@ import { ForgedLootItem } from '@/components/ui/LootCard';
 import { ForgeResults } from '@/components/ui/ForgeResults';
 import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
-import { MAX_PDF_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
+import { getAssetManifest } from '@/lib/assetManifest';
+import {
+  MAX_CANVAS_PIXELS,
+  MAX_CANVAS_PIXELS_LABEL,
+  MAX_PDF_LABEL,
+  partitionByInputLimit,
+} from '@/lib/inputLimits';
+import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
 import { ENCRYPTED_PDF_MESSAGE, isEncryptedPdfError } from '@/lib/pdfErrors';
 
 type PdfCompressMode = 'rasterize' | 'structure';
+
+/** User-facing failure while rasterizing a page (limit or Canvas problem). */
+class PdfRasterizeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PdfRasterizeError';
+  }
+}
 
 async function compressPdfStructureOnly(file: File): Promise<ForgedLootItem> {
   const arrayBuffer = await file.arrayBuffer();
@@ -43,25 +58,33 @@ async function compressPdfStructureOnly(file: File): Promise<ForgedLootItem> {
 
 type PdfJsModule = typeof import('pdfjs-dist');
 
-const PDF_WORKER_URL = '/pdfjs/pdf.worker.min.mjs';
-let pdfWorkerSetup: Promise<boolean> | null = null;
+interface PdfWorkerSetup {
+  hasStaticFiles: boolean;
+  base: string;
+}
+
+let pdfWorkerSetup: Promise<PdfWorkerSetup> | null = null;
 
 /**
  * Gets the pdf.js worker ready. Returns:
- *  - true  when the static files in /public/pdfjs exist (fast: a real Web Worker, plus
- *          font and character-map data), or
- *  - false when they are missing. Then we use the worker code bundled inside the app.
- *          It needs no extra files, but runs on the main thread, so a very large PDF
- *          may freeze the page for a moment.
+ *  - hasStaticFiles: true  when the versioned files in /public/pdfjs exist (fast: a real
+ *          Web Worker, plus font and character-map data), or false when they are missing.
+ *          The fallback uses the worker code bundled inside the app: no extra files needed,
+ *          but it runs on the main thread, so a very large PDF may freeze the page briefly.
+ *  - base: the manifest-resolved PDF.js asset base used for worker + data URLs.
  */
-function preparePdfWorker(pdfjsLib: PdfJsModule): Promise<boolean> {
+function preparePdfWorker(pdfjsLib: PdfJsModule): Promise<PdfWorkerSetup> {
   if (!pdfWorkerSetup) {
     pdfWorkerSetup = (async () => {
-      pdfjsLib.GlobalWorkerOptions.workerSrc = PDF_WORKER_URL;
+      const { pdfjsBase } = await getAssetManifest();
+      const workerUrl = `${pdfjsBase}/pdf.worker.min.mjs`;
+      pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
       try {
-        const res = await fetch(PDF_WORKER_URL, { method: 'HEAD', cache: 'no-store' });
-        if (res.ok && /javascript/i.test(res.headers.get('content-type') ?? '')) return true;
+        const res = await fetch(workerUrl, { method: 'HEAD', cache: 'no-store' });
+        if (res.ok && /javascript/i.test(res.headers.get('content-type') ?? '')) {
+          return { hasStaticFiles: true, base: pdfjsBase };
+        }
       } catch {
         // network problem: use the bundled worker below
       }
@@ -70,7 +93,7 @@ function preparePdfWorker(pdfjsLib: PdfJsModule): Promise<boolean> {
       const workerModule = await import('pdfjs-dist/build/pdf.worker.min.mjs');
       // pdf.js looks for this global and then skips downloading a worker file
       (globalThis as unknown as { pdfjsWorker?: unknown }).pdfjsWorker = workerModule;
-      return false;
+      return { hasStaticFiles: false, base: pdfjsBase };
     })();
     // If even the fallback failed, allow a fresh try next time
     pdfWorkerSetup.catch(() => {
@@ -88,20 +111,20 @@ async function compressPdfByRasterizing(
 ): Promise<ForgedLootItem> {
   // โหลด pdfjs-dist เฉพาะฝั่ง Client
   const pdfjsLib = await import('pdfjs-dist');
-  const hasStaticFiles = await preparePdfWorker(pdfjsLib);
+  const { hasStaticFiles, base: pdfjsBase } = await preparePdfWorker(pdfjsLib);
 
   const arrayBuffer = await file.arrayBuffer();
   const loadingTask = pdfjsLib.getDocument({
     data: arrayBuffer,
     // Data files for fonts, CJK/Thai character maps and JPEG2000/JBIG2 images.
-    // They live in /public/pdfjs, so we only point to them when that folder exists.
+    // They live under the manifest's versioned /pdfjs/<hash> directory when available.
     ...(hasStaticFiles
       ? {
-          cMapUrl: '/pdfjs/cmaps/',
+          cMapUrl: `${pdfjsBase}/cmaps/`,
           cMapPacked: true,
-          standardFontDataUrl: '/pdfjs/standard_fonts/',
-          wasmUrl: '/pdfjs/wasm/',
-          iccUrl: '/pdfjs/iccs/',
+          standardFontDataUrl: `${pdfjsBase}/standard_fonts/`,
+          wasmUrl: `${pdfjsBase}/wasm/`,
+          iccUrl: `${pdfjsBase}/iccs/`,
         }
       : {}),
   });
@@ -115,14 +138,23 @@ async function compressPdfByRasterizing(
     for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
       const page = await srcPdf.getPage(pageNum);
       const viewport = page.getViewport({ scale });
+      const canvasWidth = Math.max(1, Math.floor(viewport.width));
+      const canvasHeight = Math.max(1, Math.floor(viewport.height));
+      if (canvasWidth * canvasHeight > MAX_CANVAS_PIXELS) {
+        throw new PdfRasterizeError(
+          `หน้า ${pageNum}/${totalPages} มีขนาด ${canvasWidth}×${canvasHeight}px (${(canvasWidth * canvasHeight).toLocaleString('en-US')} พิกเซล) เกินขีดจำกัด ${MAX_CANVAS_PIXELS_LABEL} ลองลดความละเอียดการเรนเดอร์ลง หรือใช้โหมด "คงข้อความ & ล้าง Metadata"`
+        );
+      }
 
       const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.floor(viewport.width));
-      canvas.height = Math.max(1, Math.floor(viewport.height));
+      canvas.width = canvasWidth;
+      canvas.height = canvasHeight;
 
       const ctx = canvas.getContext('2d');
       if (!ctx) {
-        throw new Error('Cannot create 2D canvas context');
+        canvas.width = 0;
+        canvas.height = 0;
+        throw new PdfRasterizeError('เบราว์เซอร์ไม่รองรับ Canvas สำหรับเรนเดอร์ PDF');
       }
 
       ctx.fillStyle = '#ffffff';
@@ -134,14 +166,21 @@ async function compressPdfByRasterizing(
         viewport,
       }).promise;
 
-      const jpgDataUrl = canvas.toDataURL('image/jpeg', jpegQuality);
-      const base64Data = jpgDataUrl.split(',')[1];
-      const binaryStr = atob(base64Data);
-      const jpgBytes = new Uint8Array(binaryStr.length);
-      for (let i = 0; i < binaryStr.length; i++) {
-        jpgBytes[i] = binaryStr.charCodeAt(i);
+      let jpgBlob: Blob | null = null;
+      try {
+        jpgBlob = await new Promise<Blob | null>((resolve) => {
+          canvas.toBlob(resolve, 'image/jpeg', jpegQuality);
+        });
+      } finally {
+        // Release the canvas backing store before rendering the next page.
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+      if (!jpgBlob) {
+        throw new PdfRasterizeError(`แปลงหน้า ${pageNum}/${totalPages} เป็นภาพ JPEG ไม่สำเร็จ`);
       }
 
+      const jpgBytes = new Uint8Array(await jpgBlob.arrayBuffer());
       const embeddedJpg = await outPdf.embedJpg(jpgBytes);
       const origViewport = page.getViewport({ scale: 1 });
       const outPage = outPdf.addPage([origViewport.width, origViewport.height]);
@@ -218,9 +257,15 @@ export function PdfCompressWorkspace() {
     const pdfs = incoming.filter(
       (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
     );
+    const skipped = incoming.length - pdfs.length;
     const { accepted, messages } = partitionByInputLimit(pdfs, 'pdf');
-    setInputErrors(messages);
-    setFiles((prev) => [...prev, ...accepted]);
+    const limited = partitionByBatchLimit(accepted, files.length, 'pdf');
+    setInputErrors([
+      ...(skipped > 0 ? [`ข้าม ${skipped} ไฟล์ที่ไม่ใช่ PDF`] : []),
+      ...messages,
+      ...(limited.message ? [limited.message] : []),
+    ]);
+    setFiles((prev) => [...prev, ...limited.accepted]);
   };
 
   const handleStartCrafting = async () => {
@@ -260,6 +305,8 @@ export function PdfCompressWorkspace() {
         }
         if (isEncryptedPdfError(err)) {
           encrypted.push(file.name);
+        } else if (err instanceof PdfRasterizeError) {
+          failed.push(`${file.name}: ${err.message}`);
         } else {
           failed.push(file.name);
         }
@@ -296,7 +343,7 @@ export function PdfCompressWorkspace() {
 
       <PixelDropzone
         accept="application/pdf,.pdf"
-        acceptLabel={`PDF (สูงสุด ${MAX_PDF_LABEL}/ไฟล์)`}
+        acceptLabel={`PDF (สูงสุด ${MAX_PDF_LABEL}/ไฟล์ • ${maxBatchFilesLabel('pdf')})`}
         files={files}
         onFilesSelected={handleFilesSelected}
         onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
@@ -310,6 +357,11 @@ export function PdfCompressWorkspace() {
         }}
         accentColor="#7ee4e3"
       />
+
+      <ToolNotice tone="info">
+        โหมดบีบอัดภาพจะเรนเดอร์แต่ละหน้าเป็น JPEG ผ่าน Canvas ไม่เกิน {MAX_CANVAS_PIXELS_LABEL}/หน้า
+        • อัปโหลดได้สูงสุด {maxBatchFilesLabel('pdf')} และไม่เกิน {MAX_PDF_LABEL}/ไฟล์
+      </ToolNotice>
 
       {inputErrors.map((msg, i) => (
         <ToolNotice key={i}>{msg}</ToolNotice>
@@ -330,7 +382,7 @@ export function PdfCompressWorkspace() {
 
       {failedNames.length > 0 && !engineFailed && (
         <ToolNotice>
-          ย่อไฟล์เหล่านี้ไม่สำเร็จ (ไฟล์อาจเสียหายหรือมีโครงสร้างที่ไม่รองรับ):{' '}
+          ย่อไฟล์เหล่านี้ไม่สำเร็จ (ไฟล์อาจเสียหาย เกินขีดจำกัด หรือใช้โครงสร้างที่ไม่รองรับ):{' '}
           {failedNames.join(', ')}
         </ToolNotice>
       )}

@@ -8,21 +8,9 @@ import { ForgedLootItem } from '@/components/ui/LootCard';
 import { ForgeResults } from '@/components/ui/ForgeResults';
 import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
-import { forgeImage } from '@/lib/imageForge';
-import { MAX_IMAGE_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
-
-async function normalizeImageForPdf(file: File): Promise<{ bytes: Uint8Array; type: 'jpg' | 'png' }> {
-  const isPng = file.type === 'image/png';
-  // Redrawing on a fresh canvas strips EXIF/GPS metadata from every image.
-  const forged = await forgeImage(file, {
-    mime: isPng ? 'image/png' : 'image/jpeg',
-    quality: 0.92,
-  });
-  return {
-    bytes: new Uint8Array(await forged.blob.arrayBuffer()),
-    type: isPng ? 'png' : 'jpg',
-  };
-}
+import { forgeImage, sameFormatMime, type OutputMime } from '@/lib/imageForge';
+import { MAX_CANVAS_PIXELS_LABEL, MAX_IMAGE_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
+import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
 
 export default function ImagesToPdfPage() {
   const [files, setFiles] = useState<File[]>([]);
@@ -39,12 +27,14 @@ export default function ImagesToPdfPage() {
     const images = incoming.filter((f) => f.type.startsWith('image/'));
     const skipped = incoming.length - images.length;
     const { accepted, messages } = partitionByInputLimit(images, 'image');
+    const limited = partitionByBatchLimit(accepted, files.length, 'image');
     setErrorMsg(null);
     setInputErrors([
       ...(skipped > 0 ? [`ข้าม ${skipped} ไฟล์ที่ไม่ใช่รูปภาพ`] : []),
       ...messages,
+      ...(limited.message ? [limited.message] : []),
     ]);
-    setFiles((prev) => [...prev, ...accepted]);
+    setFiles((prev) => [...prev, ...limited.accepted]);
   };
 
   const handleConvertToPdf = async () => {
@@ -65,11 +55,17 @@ export default function ImagesToPdfPage() {
         const file = files[i];
         totalInputBytes += file.size;
 
-        const normalized = await normalizeImageForPdf(file);
+        // PDF embeds JPEG/PNG only: keep PNG for transparency, and re-encode WebP as JPEG.
+        const sourceMime = sameFormatMime(file);
+        const mime: OutputMime = sourceMime === 'image/webp' ? 'image/jpeg' : sourceMime;
+        // Drawing on a fresh canvas strips EXIF/GPS and all other metadata before embedding.
+        const forged = await forgeImage(file, { mime, quality: 0.92 });
+        const bytes = new Uint8Array(await forged.blob.arrayBuffer());
+        // Use the actual produced type (and dimensions) instead of trusting the input name/type.
         const embedded =
-          normalized.type === 'jpg'
-            ? await pdfDoc.embedJpg(normalized.bytes)
-            : await pdfDoc.embedPng(normalized.bytes);
+          forged.blob.type === 'image/png'
+            ? await pdfDoc.embedPng(bytes)
+            : await pdfDoc.embedJpg(bytes);
 
         const page = pdfDoc.addPage([embedded.width, embedded.height]);
         page.drawImage(embedded, {
@@ -121,13 +117,19 @@ export default function ImagesToPdfPage() {
         </h1>
         <p className="text-sm text-[#a7b1c1] mt-1">
           รวมรูปภาพ JPG, PNG, WebP หลายรูปให้กลายเป็นไฟล์ PDF เล่มเดียวในเบราว์เซอร์
-          พร้อมล้างข้อมูล EXIF/GPS จากรูปภาพ
+          โดยวาดภาพใหม่ทุกใบเพื่อล้างข้อมูล EXIF, พิกัด GPS และ Metadata ก่อนฝังลง PDF
         </p>
       </div>
 
+      <ToolNotice tone="info">
+        อัปโหลดได้สูงสุด {maxBatchFilesLabel('image')} และไม่เกิน {MAX_IMAGE_LABEL}/ไฟล์
+        ภาพทุกใบจะถูกวาดลง Canvas ใหม่ (จำกัดไม่เกิน {MAX_CANVAS_PIXELS_LABEL}) เพื่อล้าง EXIF/GPS/Metadata
+        ก่อนฝังลง PDF — PNG คงความโปร่งใส ส่วน WebP จะถูกแปลงเป็น JPEG
+      </ToolNotice>
+
       <PixelDropzone
         accept="image/jpeg,image/png,image/webp"
-        acceptLabel={`JPG, PNG, WebP (สูงสุด ${MAX_IMAGE_LABEL}/ไฟล์)`}
+        acceptLabel={`JPG, PNG, WebP (สูงสุด ${MAX_IMAGE_LABEL}/ไฟล์ • ${maxBatchFilesLabel('image')})`}
         files={files}
         onFilesSelected={handleFilesSelected}
         onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}

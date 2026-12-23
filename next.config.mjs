@@ -50,19 +50,30 @@ const nextConfig = {
         source: '/(.*)',
         headers: securityHeaders,
       },
-      // The engine files (about 32 MB for FFmpeg) never change between releases,
-      // so the browser can keep them for a week instead of downloading them every visit.
+      // The generated manifest names the current content-hashed asset folders,
+      // so it must never be served from cache.
+      {
+        source: '/asset-manifest.json',
+        headers: [{ key: 'Cache-Control', value: 'no-store' }],
+      },
+      // Engine files in content-hashed folders can be cached forever. The unversioned
+      // fallback copies are overwritten on every deploy, so they must revalidate.
+      // The more specific hashed rules come last so they win for /<prefix>/<hash>/...
       {
         source: '/ffmpeg/:path*',
-        headers: [
-          { key: 'Cache-Control', value: 'public, max-age=604800, stale-while-revalidate=2592000' },
-        ],
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=0, must-revalidate' }],
       },
       {
         source: '/pdfjs/:path*',
-        headers: [
-          { key: 'Cache-Control', value: 'public, max-age=604800, stale-while-revalidate=2592000' },
-        ],
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=0, must-revalidate' }],
+      },
+      {
+        source: '/ffmpeg/:hash([a-f0-9]{64})/:path*',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
+      },
+      {
+        source: '/pdfjs/:hash([a-f0-9]{64})/:path*',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
       },
     ];
   },

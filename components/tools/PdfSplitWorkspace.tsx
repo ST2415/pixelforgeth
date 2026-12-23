@@ -16,6 +16,7 @@ import {
   exceedsInputLimit,
   inputTooLargeMessage,
 } from '@/lib/inputLimits';
+import { singleFileNotice } from '@/lib/limits';
 
 type SplitMode = 'each' | 'range' | 'chunk';
 
@@ -52,9 +53,15 @@ export function PdfSplitWorkspace() {
     setLootItems([]);
     setPageCount(0);
 
-    const pdf = incoming.find(
+    const pdfs = incoming.filter(
       (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
     );
+    const skipped = incoming.length - pdfs.length;
+    const notices = [
+      ...(skipped > 0 ? [`ข้าม ${skipped} ไฟล์ที่ไม่ใช่ PDF`] : []),
+      ...(pdfs.length > 1 ? [singleFileNotice()] : []),
+    ];
+    const pdf = pdfs[0];
     if (!pdf) {
       setFile(null);
       setErrorMsg('กรุณาเลือกไฟล์ PDF');
@@ -62,10 +69,11 @@ export function PdfSplitWorkspace() {
     }
     if (exceedsInputLimit(pdf, 'pdf')) {
       setFile(null);
-      setErrorMsg(inputTooLargeMessage(pdf, 'pdf'));
+      setErrorMsg([...notices, inputTooLargeMessage(pdf, 'pdf')].join(' '));
       return;
     }
     setFile(pdf);
+    setErrorMsg(notices.length > 0 ? notices.join(' ') : null);
 
     try {
       const doc = await PDFDocument.load(await pdf.arrayBuffer());

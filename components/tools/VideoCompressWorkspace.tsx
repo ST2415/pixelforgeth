@@ -10,9 +10,11 @@ import { useSound } from '@/components/context/SoundContext';
 import { LargeVideoNotice } from '@/components/ui/LargeVideoNotice';
 import { formatClock } from '@/lib/timeFormat';
 import { MAX_VIDEO_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
+import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
 import { isTurboSupported, startTurboTranscode } from '@/lib/turboTranscode';
 import type { TurboJob } from '@/lib/turboTranscode';
 import {
+  FfmpegEngineError,
   clearFfmpegLog,
   etaText,
   explainEngineError,
@@ -30,6 +32,15 @@ import {
 const subscribeTurboSupport = () => () => {};
 const getTurboSupportSnapshot = () => isTurboSupported();
 const getServerTurboSupportSnapshot = () => false;
+
+function explainError(log: string, err?: unknown): string {
+  const memory = explainMemoryError(log, err);
+  if (memory) return memory;
+  if (/Invalid data found|moov atom not found|could not find codec|Unknown decoder/i.test(log)) {
+    return 'อ่านไฟล์วิดีโอนี้ไม่ได้ ไฟล์อาจเสียหายหรือใช้โคเดกที่ไม่รองรับ';
+  }
+  return 'ย่อวิดีโอนี้ไม่สำเร็จ ลองใช้ไฟล์ที่เล็กลงหรือรีเฟรชหน้าแล้วลองใหม่อีกครั้ง';
+}
 
 export function VideoCompressWorkspace() {
   const [files, setFiles] = useState<File[]>([]);
@@ -76,15 +87,21 @@ export function VideoCompressWorkspace() {
   }, []);
 
   const handleFilesSelected = (incoming: File[]) => {
-    setErrorMsg(null);
     const videos = incoming.filter(
       (f) => f.type.startsWith('video/') || /\.(mp4|mov|mkv|webm|avi|m4v)$/i.test(f.name)
     );
+    const skipped = incoming.length - videos.length;
     const { accepted: validVideos, messages } = partitionByInputLimit(videos, 'video');
-    if (messages.length > 0) setErrorMsg(messages.join(' '));
-    setFiles((prev) => [...prev, ...validVideos]);
+    const limited = partitionByBatchLimit(validVideos, files.length, 'video');
+    const notices = [
+      ...(skipped > 0 ? [`ข้าม ${skipped} ไฟล์ที่ไม่ใช่วิดีโอ`] : []),
+      ...messages,
+      ...(limited.message ? [limited.message] : []),
+    ];
+    setErrorMsg(notices.length > 0 ? notices.join(' ') : null);
+    setFiles((prev) => [...prev, ...limited.accepted]);
     // Turbo needs no download. If this browser cannot use it, prepare FFmpeg in the background.
-    if (validVideos.length > 0 && !isTurboSupported()) warmUpFfmpeg();
+    if (limited.accepted.length > 0 && !isTurboSupported()) warmUpFfmpeg();
   };
 
   const handleStartCrafting = async () => {
@@ -101,6 +118,7 @@ export function VideoCompressWorkspace() {
     const startedAt = performance.now();
     let mounted: Awaited<ReturnType<typeof mountInputFile>> | null = null;
     const results: ForgedLootItem[] = [];
+    const failed: string[] = [];
     let storedResults = false;
 
     try {
@@ -111,113 +129,134 @@ export function VideoCompressWorkspace() {
         if (cancelledRef.current) throw new Error('Cancelled');
         const file = files[i];
         const baseName = file.name.replace(/\.[^/.]+$/, '');
-        let blob: Blob | null = null;
-        let extension = 'mp4';
-        let method = '';
+        let outputNameInternal: string | null = null;
 
-        // ---- 1) Turbo: the browser's own encoder (often hardware), many times faster ----
-        if (useTurbo) {
-          setStatusText(`⚡ Turbo (${i + 1}/${files.length}): ${file.name}`);
-          try {
-            const job = startTurboTranscode(file, {
-              maxWidth,
-              crf,
-              onProgress: (ratio, processedSec, speed) => {
-                const overall = (i + ratio) / files.length;
-                setProgress(Math.max(2, Math.round(overall * 100)));
-                setDetailText(
-                  [
-                    etaText(startedAt, overall),
-                    `ประมวลผลถึง ${formatClock(processedSec)} • ความเร็ว ${speed.toFixed(1)}×`,
-                  ]
-                    .filter(Boolean)
-                    .join(' • ')
-                );
-              },
+        try {
+          let blob: Blob | null = null;
+          let extension = 'mp4';
+          let method = '';
+
+          // ---- 1) Turbo: the browser's own encoder (often hardware), many times faster ----
+          if (useTurbo) {
+            setStatusText(`⚡ Turbo (${i + 1}/${files.length}): ${file.name}`);
+            try {
+              const job = startTurboTranscode(file, {
+                maxWidth,
+                crf,
+                onProgress: (ratio, processedSec, speed) => {
+                  const overall = (i + ratio) / files.length;
+                  setProgress(Math.max(2, Math.round(overall * 100)));
+                  setDetailText(
+                    [
+                      etaText(startedAt, overall),
+                      `ประมวลผลถึง ${formatClock(processedSec)} • ความเร็ว ${speed.toFixed(1)}×`,
+                    ]
+                      .filter(Boolean)
+                      .join(' • ')
+                  );
+                },
+              });
+              turboJobRef.current = job;
+              const res = await job.promise;
+              if (cancelledRef.current) throw new Error('Cancelled');
+              blob = res.blob;
+              extension = res.extension;
+              method = `⚡ Turbo ${res.codecLabel} • เร็ว ${(res.durationSec / Math.max(0.1, res.elapsedSec)).toFixed(1)}× ของความยาววิดีโอ`;
+              playHammer();
+            } catch (err) {
+              if (cancelledRef.current) throw err;
+              console.warn('[turbo] switching to FFmpeg:', err);
+              setStatusText('Turbo ใช้กับไฟล์นี้ไม่ได้ กำลังสลับไปโหมดเข้ากันได้ (FFmpeg ช้ากว่า)...');
+            } finally {
+              turboJobRef.current = null;
+            }
+          }
+
+          // ---- 2) FFmpeg (works everywhere, much slower) ----
+          if (!blob) {
+            if (!ffmpeg) ffmpeg = await getFfmpeg(setStatusText);
+            setStatusText(`กำลังหลอมวิดีโอด้วย FFmpeg (${i + 1}/${files.length}): ${file.name}`);
+
+            outputNameInternal = `output_${i}.mp4`;
+
+            stopProgressRef.current?.();
+            stopProgressRef.current = setFfmpegProgressHandler((ratio) => {
+              const overall = (i + ratio) / files.length;
+              setProgress(Math.max(2, Math.round(overall * 100)));
+              setDetailText(etaText(startedAt, overall));
             });
-            turboJobRef.current = job;
-            const res = await job.promise;
+            clearFfmpegLog();
+
+            // Read the file from disk piece by piece (no full copy in memory)
+            mounted = await mountInputFile(ffmpeg, file, String(i));
+
+            const args = ['-i', mounted.path, '-c:v', 'libx264', '-crf', String(crf), '-preset', encodeSpeed];
+
+            if (maxWidth > 0) {
+              // ย่อความกว้างตามสัดส่วนและให้หารด้วย 2 ลงตัวตามข้อกำหนด H.264
+              args.push('-vf', `scale='min(${maxWidth},iw)':-2`);
+            }
+
+            args.push('-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', outputNameInternal);
+
+            const exitCode = await ffmpeg.exec(args);
+            if (exitCode !== 0) throw new Error(`ffmpeg exit code ${exitCode}`);
             if (cancelledRef.current) throw new Error('Cancelled');
-            blob = res.blob;
-            extension = res.extension;
-            method = `⚡ Turbo ${res.codecLabel} • เร็ว ${(res.durationSec / Math.max(0.1, res.elapsedSec)).toFixed(1)}× ของความยาววิดีโอ`;
             playHammer();
-          } catch (err) {
-            if (cancelledRef.current) throw err;
-            console.warn('[turbo] switching to FFmpeg:', err);
-            setStatusText('Turbo ใช้กับไฟล์นี้ไม่ได้ กำลังสลับไปโหมดเข้ากันได้ (FFmpeg ช้ากว่า)...');
-          } finally {
-            turboJobRef.current = null;
-          }
-        }
 
-        // ---- 2) FFmpeg (works everywhere, much slower) ----
-        if (!blob) {
-          if (!ffmpeg) ffmpeg = await getFfmpeg(setStatusText);
-          setStatusText(`กำลังหลอมวิดีโอด้วย FFmpeg (${i + 1}/${files.length}): ${file.name}`);
-
-          const outputNameInternal = `output_${i}.mp4`;
-
-          stopProgressRef.current?.();
-          stopProgressRef.current = setFfmpegProgressHandler((ratio) => {
-            const overall = (i + ratio) / files.length;
-            setProgress(Math.max(2, Math.round(overall * 100)));
-            setDetailText(etaText(startedAt, overall));
-          });
-          clearFfmpegLog();
-
-          // Read the file from disk piece by piece (no full copy in memory)
-          mounted = await mountInputFile(ffmpeg, file, String(i));
-
-          const args = ['-i', mounted.path, '-c:v', 'libx264', '-crf', String(crf), '-preset', encodeSpeed];
-
-          if (maxWidth > 0) {
-            // ย่อความกว้างตามสัดส่วนและให้หารด้วย 2 ลงตัวตามข้อกำหนด H.264
-            args.push('-vf', `scale='min(${maxWidth},iw)':-2`);
+            const data = await ffmpeg.readFile(outputNameInternal);
+            const uint8 = data instanceof Uint8Array ? data : new TextEncoder().encode(data);
+            blob = new Blob([new Uint8Array(uint8)], { type: 'video/mp4' });
+            method = 'FFmpeg (โหมดเข้ากันได้)';
           }
 
-          args.push('-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', outputNameInternal);
-
-          const exitCode = await ffmpeg.exec(args);
-          if (exitCode !== 0) throw new Error(`ffmpeg exit code ${exitCode}`);
           if (cancelledRef.current) throw new Error('Cancelled');
-          playHammer();
 
-          const data = await ffmpeg.readFile(outputNameInternal);
-          const uint8 = data instanceof Uint8Array ? data : new TextEncoder().encode(data);
-          blob = new Blob([new Uint8Array(uint8)], { type: 'video/mp4' });
-          method = 'FFmpeg (โหมดเข้ากันได้)';
-
-          await mounted.release();
+          if (blob.size >= file.size) {
+            // Already well compressed: hand back the original so we never make it bigger.
+            results.push({
+              id: `${file.name}-${Date.now()}-${i}`,
+              originalName: file.name,
+              outputName: file.name,
+              originalSize: file.size,
+              outputSize: file.size,
+              blob: file,
+              previewUrl: URL.createObjectURL(file),
+              note: 'วิดีโอนี้บีบอัดมาดีอยู่แล้ว จึงคงไฟล์เดิมไว้ให้',
+            });
+          } else {
+            results.push({
+              id: `${file.name}-${Date.now()}-${i}`,
+              originalName: file.name,
+              outputName: `${baseName}_compressed.${extension}`,
+              originalSize: file.size,
+              outputSize: blob.size,
+              blob,
+              previewUrl: URL.createObjectURL(blob),
+              note: method,
+            });
+          }
+        } catch (err) {
+          if (cancelledRef.current || err instanceof FfmpegEngineError) throw err;
+          console.error(err);
+          failed.push(`${file.name}: ${explainError(getFfmpegLog(), err)}`);
+          // the engine may be in a bad state after an error, start fresh next time
+          stopProgressRef.current?.();
+          stopProgressRef.current = null;
+          await mounted?.release();
           mounted = null;
-          await ffmpeg.deleteFile(outputNameInternal).catch(() => {});
-        }
-
-        if (cancelledRef.current) throw new Error('Cancelled');
-
-        if (blob.size >= file.size) {
-          // Already well compressed: hand back the original so we never make it bigger.
-          results.push({
-            id: `${file.name}-${Date.now()}-${i}`,
-            originalName: file.name,
-            outputName: file.name,
-            originalSize: file.size,
-            outputSize: file.size,
-            blob: file,
-            previewUrl: URL.createObjectURL(file),
-            note: 'วิดีโอนี้บีบอัดมาดีอยู่แล้ว จึงคงไฟล์เดิมไว้ให้',
-          });
-        } else {
-          results.push({
-            id: `${file.name}-${Date.now()}-${i}`,
-            originalName: file.name,
-            outputName: `${baseName}_compressed.${extension}`,
-            originalSize: file.size,
-            outputSize: blob.size,
-            blob,
-            previewUrl: URL.createObjectURL(blob),
-            note: method,
-          });
+          if (ffmpeg && outputNameInternal) {
+            await ffmpeg.deleteFile(outputNameInternal).catch(() => {});
+          }
+          outputNameInternal = null;
+          ffmpeg = null;
+          resetFfmpeg();
+        } finally {
+          await mounted?.release();
+          mounted = null;
+          if (ffmpeg && outputNameInternal) {
+            await ffmpeg.deleteFile(outputNameInternal).catch(() => {});
+          }
         }
       }
 
@@ -225,7 +264,8 @@ export function VideoCompressWorkspace() {
       setLootItems(results);
       storedResults = true;
       setProgress(100);
-      playLevelUp();
+      if (failed.length > 0) setErrorMsg(failed.join('\n'));
+      if (results.length > 0) playLevelUp();
     } catch (err) {
       const wasCancelled = cancelledRef.current || isTerminatedError(err);
       // Pressing Cancel is normal, not an error, so we do not log it.
@@ -248,7 +288,6 @@ export function VideoCompressWorkspace() {
     } finally {
       stopProgressRef.current?.();
       stopProgressRef.current = null;
-      await mounted?.release();
       processingRef.current = false;
       setIsCrafting(false);
     }
@@ -277,13 +316,13 @@ export function VideoCompressWorkspace() {
           🎬 ย่อขนาดวิดีโอ (Compress Video)
         </h1>
         <p className="text-sm text-[#a7b1c1] mt-1">
-          บีบอัดไฟล์วิดีโอเป็น MP4 (H.264/AAC) บนเบราว์เซอร์โดยไม่ส่งขึ้นเซิร์ฟเวอร์ (รองรับไฟล์ใหญ่สูงสุด {MAX_VIDEO_LABEL} ต่อไฟล์)
+          บีบอัดไฟล์วิดีโอเป็น MP4 (H.264/AAC) บนเบราว์เซอร์โดยไม่ส่งขึ้นเซิร์ฟเวอร์ (รองรับไฟล์ใหญ่สูงสุด {MAX_VIDEO_LABEL} ต่อไฟล์ • สูงสุด {maxBatchFilesLabel('video')})
         </p>
       </div>
 
       <PixelDropzone
         accept="video/*"
-        acceptLabel={`MP4, WebM, MOV (สูงสุด ${MAX_VIDEO_LABEL})`}
+        acceptLabel={`MP4, WebM, MOV (สูงสุด ${MAX_VIDEO_LABEL}/ไฟล์ • ${maxBatchFilesLabel('video')})`}
         files={files}
         onFilesSelected={handleFilesSelected}
         onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
@@ -295,7 +334,11 @@ export function VideoCompressWorkspace() {
         accentColor="#99ff88"
       />
 
-      {errorMsg && <ToolNotice>{errorMsg}</ToolNotice>}
+      {errorMsg && (
+        <ToolNotice>
+          <span className="whitespace-pre-line">{errorMsg}</span>
+        </ToolNotice>
+      )}
 
       <div className="rpg-window p-5 sm:p-6 space-y-5">
         <div className="flex items-center justify-between border-b-2 border-[#36384a] pb-3">

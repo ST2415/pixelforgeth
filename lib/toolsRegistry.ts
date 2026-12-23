@@ -102,7 +102,7 @@ export const TOOLS_LIST: ToolItem[] = [
     href: '/pdf/img-to-pdf',
     titleTh: 'รูปภาพเป็น PDF',
     titleEn: 'IMAGES TO PDF',
-    description: 'รวบรวมรูปภาพหลายใบเข้าเล่มเป็นเอกสาร PDF ไฟล์เดียวพร้อมส่ง',
+    description: 'รวบรวมรูปภาพหลายใบเข้าเล่มเป็นเอกสาร PDF ไฟล์เดียว พร้อมล้าง EXIF/GPS และ Metadata',
     category: 'pdf',
     status: 'ACTIVE',
     acceptTypes: 'JPG, PNG, WebP',

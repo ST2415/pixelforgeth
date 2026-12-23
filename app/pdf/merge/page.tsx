@@ -9,6 +9,7 @@ import { ForgeResults } from '@/components/ui/ForgeResults';
 import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
 import { MAX_PDF_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
+import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
 import { ENCRYPTED_PDF_MESSAGE, isEncryptedPdfError } from '@/lib/pdfErrors';
 
 export default function MergePdfPage() {
@@ -25,9 +26,16 @@ export default function MergePdfPage() {
     const pdfs = incoming.filter(
       (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
     );
+    const skipped = incoming.length - pdfs.length;
     const { accepted, messages } = partitionByInputLimit(pdfs, 'pdf');
-    setErrorMsg(messages.length > 0 ? messages.join(' ') : null);
-    setFiles((prev) => [...prev, ...accepted]);
+    const limited = partitionByBatchLimit(accepted, files.length, 'pdf');
+    const notices = [
+      ...(skipped > 0 ? [`ข้าม ${skipped} ไฟล์ที่ไม่ใช่ PDF`] : []),
+      ...messages,
+      ...(limited.message ? [limited.message] : []),
+    ];
+    setErrorMsg(notices.length > 0 ? notices.join(' ') : null);
+    setFiles((prev) => [...prev, ...limited.accepted]);
   };
 
   const handleMergePdf = async () => {
@@ -103,7 +111,7 @@ export default function MergePdfPage() {
 
       <PixelDropzone
         accept="application/pdf,.pdf"
-        acceptLabel={`PDF (สูงสุด ${MAX_PDF_LABEL}/ไฟล์, เลือกอย่างน้อย 2 ไฟล์)`}
+        acceptLabel={`PDF (สูงสุด ${MAX_PDF_LABEL}/ไฟล์ • ${maxBatchFilesLabel('pdf')}, เลือกอย่างน้อย 2 ไฟล์)`}
         files={files}
         onFilesSelected={handleFilesSelected}
         onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
@@ -114,6 +122,11 @@ export default function MergePdfPage() {
         }}
         accentColor="#7ee4e3"
       />
+
+      <ToolNotice tone="info">
+        อัปโหลดได้สูงสุด {maxBatchFilesLabel('pdf')} และไม่เกิน {MAX_PDF_LABEL}/ไฟล์
+        • ต้องเลือกอย่างน้อย 2 ไฟล์ • ไฟล์ถูกโหลดเข้า memory ทั้งไฟล์
+      </ToolNotice>
 
       {errorMsg && <ToolNotice>{errorMsg}</ToolNotice>}
 

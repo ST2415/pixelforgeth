@@ -65,8 +65,9 @@ npm run dev
 
 หมายเหตุ:
 
-- `postinstall`, `predev` และ `prebuild` จะรัน `scripts/copy-ffmpeg-core.mjs` เพื่อคัดลอกเอนจิน FFmpeg, PDF.js worker/data และเอกสารสัญญาอนุญาตไปไว้ใน `public/ffmpeg`, `public/pdfjs` และ `public/legal`
-- โฟลเดอร์ที่สร้างขึ้นเหล่านี้ถูก ignore ใน git (`public/ffmpeg/`, `public/pdfjs/`, `public/legal/`) จึงต้องรันคำสั่งข้างต้นก่อน build/start ทุกครั้ง (หรือรัน `npm run postinstall` เอง)
+- `postinstall`, `predev` และ `prebuild` จะรัน `scripts/copy-ffmpeg-core.mjs` เพื่อคัดลอกเอนจิน FFmpeg, PDF.js worker/data และเอกสารสัญญาอนุญาตไปไว้ใต้ `public/ffmpeg/<hash>/`, `public/pdfjs/<hash>/` และ `public/legal` พร้อมเขียน `public/asset-manifest.json` บอก path ของแฮชปัจจุบัน (มีสำเนาสำรองที่ `public/ffmpeg` และ `public/pdfjs` สำหรับกรณี manifest โหลดไม่ได้)
+- โฟลเดอร์และ manifest ที่สร้างขึ้นถูก ignore ใน git (`public/ffmpeg/`, `public/pdfjs/`, `public/legal/`, `public/asset-manifest.json`) จึงต้องรันคำสั่งข้างต้นก่อน build/start ทุกครั้ง (หรือรัน `npm run postinstall` เอง)
+- หน้าเว็บอ่าน `asset-manifest.json` แบบ `no-store` ทุกครั้งที่โหลดหน้า (fallback เป็น `/ffmpeg` และ `/pdfjs` เมื่อไม่มี manifest) ไฟล์ใต้ `/ffmpeg/<hash>/*` และ `/pdfjs/<hash>/*` ถูกแคชแบบ `immutable` เนื่องจาก path เปลี่ยนตามเนื้อหาแฮช ส่วนสำเนาสำรองที่ไม่มีแฮชจะต้อง revalidate ทุกครั้ง
 
 ### Production build
 
@@ -89,16 +90,19 @@ npm run start
 
 ## ขีดจำกัดของอินพุต
 
-นโยบายขนาดไฟล์กลางอยู่ใน [`lib/inputLimits.ts`](lib/inputLimits.ts) และหน้าจอจะแสดงข้อความแจ้งเตือนเป็นภาษาไทยเมื่อไฟล์เกินกำหนด
+นโยบายขนาดไฟล์และจำนวนไฟล์กลางอยู่ใน [`lib/inputLimits.ts`](lib/inputLimits.ts) และ [`lib/limits.ts`](lib/limits.ts) โดยหน้าจอจะแสดงข้อความแจ้งเตือนเป็นภาษาไทยเมื่อไฟล์เกินกำหนดหรือมีจำนวนมากกว่าที่รองรับ
 
-| ประเภท | ขนาดสูงสุดต่อไฟล์ | หมายเหตุ |
-|---|---|---|
-| รูปภาพ | 50 MB | ด้านกว้าง/สูงของผลลัพธ์ไม่เกิน 16,384 px |
-| PDF | 200 MB | ไฟล์ถูกโหลดเข้า memory ทั้งไฟล์และควรปลดล็อกก่อนประมวลผล |
-| วิดีโอ | 10 GB | อ่านจากดิสก์ทีละส่วน; ไฟล์เกิน 1 GB จะแสดงคำเตือนเรื่องเวลาประมวลผล |
+| ประเภท | ขนาดสูงสุดต่อไฟล์ | จำนวนสูงสุดต่อรอบ | หมายเหตุ |
+|---|---|---|---|
+| รูปภาพ | 50 MB | 50 ไฟล์ (resize / convert / compress / img-to-pdf) | ผลลัพธ์แต่ละด้านไม่เกิน 16,384 px และ Canvas ไม่เกิน 100,000,000 พิกเซล |
+| PDF | 200 MB | 50 ไฟล์ (merge / compress) | ไฟล์ถูกโหลดเข้า memory ทั้งไฟล์และควรปลดล็อกก่อนประมวลผล; split ทำงานทีละ 1 ไฟล์ |
+| วิดีโอ | 10 GB | 50 ไฟล์ (compress / convert) | อ่านจากดิสก์ทีละส่วน; ไฟล์เกิน 1 GB จะแสดงคำเตือนเรื่องเวลาประมวลผล; trim ทำงานทีละ 1 ไฟล์ |
 
 ข้อจำกัดเพิ่มเติม:
 
+- รูปภาพทุกชนิดผ่าน Canvas ใหม่ไม่เกิน 100 ล้านพิกเซลต่อภาพ และการเรนเดอร์ PDF เป็นภาพก็จำกัดไม่เกิน 100 ล้านพิกเซลต่อหน้าเช่นกัน (ลดความละเอียดการเรนเดอร์หากหน้าใหญ่เกิน)
+- เครื่องมือที่รองรับหลายไฟล์จะข้ามไฟล์ส่วนเกินพร้อมแจ้งเตือนเมื่อถึง 50 ไฟล์ต่อรอบ ส่วนเครื่องมือไฟล์เดียวจะใช้ไฟล์แรกและแจ้งเตือนเมื่อเลือกหลายไฟล์
+- งานวิดีโอแบบหลายไฟล์จะทำงานต่อเมื่อบางไฟล์ล้มเหลวและสรุปรายชื่อไฟล์ที่ล้มเหลวเมื่อจบ (ยกเว้นการยกเลิกหรือปัญหาเอนจิน FFmpeg ซึ่งจะหยุดทั้งงาน)
 - GIF ที่สร้างจากวิดีโอต้องยาวไม่เกิน 20 วินาที
 - วิดีโอแบบตัดต่อแบบแม่นยำอาจต้องใช้เวลาและหน่วยความจำมาก ขึ้นอยู่กับอุปกรณ์
 
@@ -115,12 +119,14 @@ components/
 lib/
   ffmpegLoader.ts        โหลด/จัดการ FFmpeg worker แบบ local
   imageForge.ts          Canvas pipeline กลาง (resize/convert/ล้าง EXIF)
-  inputLimits.ts         นโยบายขนาดอินพุตกลาง
+  inputLimits.ts         นโยบายขนาดไฟล์และขีดจำกัด Canvas กลาง
+  limits.ts              ขีดจำกัดจำนวนไฟล์ต่อรอบและตัวช่วยแบ่ง batch
+  assetManifest.ts       อ่าน path แฮชของ FFmpeg/PDF.js จาก asset-manifest.json
   pdfRanges.ts           parse/format ช่วงหน้า PDF
   turboTranscode.ts      WebCodecs transcoding
   zipHelper.ts           สร้าง ZIP และดาวน์โหลด
   __tests__/             Vitest unit tests
-scripts/copy-ffmpeg-core.mjs  คัดลอกเอนจิน + worker + data + legal assets
+scripts/copy-ffmpeg-core.mjs  คัดลอก/แฮชเอนจิน + worker + data + legal assets และเขียน manifest
 legal/                   ข้อความสัญญาอนุญาต FFmpeg และฟอนต์
 public/                  assets ที่ generate ตอน install/build (ไม่ track ใน git)
 next.config.mjs          CSP, security headers, cache headers
@@ -143,12 +149,12 @@ Workflow ใน `.github/workflows/ci.yml` จะรันชุดคำสั�
 
 - ควร host บนแพลตฟอร์มที่รัน Next.js server ได้ (เช่น Vercel หรือ Node server) เพื่อให้ `headers()` ใน `next.config.mjs` ทำงานและส่ง CSP/security headers ครบ
 - หากใช้ static export (`output: 'export'`) headers ใน `next.config.mjs` จะไม่ถูกใช้ ต้องตั้งค่า headers ที่ CDN/hosting เอง
-- ต้องให้ `prebuild` (หรือ `npm run postinstall`) ทำงานก่อน build เพื่อให้มีไฟล์ `/ffmpeg`, `/pdfjs` และ `/legal`
+- ต้องให้ `prebuild` (หรือ `npm run postinstall`) ทำงานก่อน build เพื่อให้มีไฟล์ `/ffmpeg/<hash>`, `/pdfjs/<hash>`, `/legal` และ `/asset-manifest.json`
 
 ## ลิขสิทธิ์และสัญญาอนุญาต
 
 - โค้ดของโปรเจกต์นี้เผยแพร่ภายใต้ [MIT License](LICENSE)
-- `@ffmpeg/core` เผยแพร่ภายใต้ GPL-2.0-or-later โดยมีข้อความสัญญาอนุญาตและข้อเสนอซอร์สโค้ดแนบไปกับไฟล์เอนจินที่ให้บริการ (`/ffmpeg/LICENSE-GPL-2.0.txt`, `/ffmpeg/SOURCE-OFFER.txt`)
+- `@ffmpeg/core` เผยแพร่ภายใต้ GPL-2.0-or-later โดยมีข้อความสัญญาอนุญาตและข้อเสนอซอร์สโค้ดแนบไปกับไฟล์เอนจินที่ให้บริการ และคัดลอกเอกสารที่มี stable path ไว้ที่ `/legal/FFmpeg-GPL-2.0.txt`, `/legal/FFmpeg-SOURCE-OFFER.txt`
 - ซอฟต์แวร์บุคคลที่สามและฟอนต์อื่น ๆ ดูรายละเอียดได้ที่ [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) และหน้า `/legal`
 
 ## รายงานช่องโหว่
