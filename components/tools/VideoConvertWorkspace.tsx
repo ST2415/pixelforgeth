@@ -57,6 +57,8 @@ export function VideoConvertWorkspace() {
   const [statusText, setStatusText] = useState('');
   const [detailText, setDetailText] = useState('');
   const cancelledRef = useRef(false);
+  const processingRef = useRef(false);
+  const stopProgressRef = useRef<(() => void) | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
 
@@ -68,7 +70,15 @@ export function VideoConvertWorkspace() {
     };
   }, [lootItems]);
 
-  useEffect(() => () => setFfmpegProgressHandler(null), []);
+  useEffect(() => {
+    return () => {
+      stopProgressRef.current?.();
+      stopProgressRef.current = null;
+      if (!processingRef.current) return;
+      cancelledRef.current = true;
+      resetFfmpeg();
+    };
+  }, []);
 
   const handleFilesSelected = (incoming: File[]) => {
     setErrorMsg(null);
@@ -97,20 +107,24 @@ export function VideoConvertWorkspace() {
     setDetailText('');
     setLootItems([]);
     cancelledRef.current = false;
+    processingRef.current = true;
     const startedAt = performance.now();
     let mounted: Awaited<ReturnType<typeof mountInputFile>> | null = null;
 
     const results: ForgedLootItem[] = [];
     const failed: string[] = [];
+    let storedResults = false;
 
     try {
       let ffmpeg = await getFfmpeg(setStatusText);
 
       for (let i = 0; i < files.length; i++) {
+        if (cancelledRef.current) throw new Error('Cancelled');
         const file = files[i];
         setStatusText(`กำลังหลอม (${i + 1}/${files.length}): ${file.name}`);
         setProgress(Math.round((i / files.length) * 100));
-        setFfmpegProgressHandler((ratio) => {
+        stopProgressRef.current?.();
+        stopProgressRef.current = setFfmpegProgressHandler((ratio) => {
           const overall = (i + ratio) / files.length;
           setProgress(Math.round(overall * 100));
           setDetailText(etaText(startedAt, overall));
@@ -139,10 +153,12 @@ export function VideoConvertWorkspace() {
 
           const code = await ffmpeg.exec(args);
           if (code !== 0) throw new Error(`ffmpeg exit code ${code}`);
+          if (cancelledRef.current) throw new Error('Cancelled');
 
           const data = await ffmpeg.readFile(outputInternal);
           const bytes = data instanceof Uint8Array ? data : new TextEncoder().encode(data);
           if (bytes.length === 0) throw new Error('empty output');
+          if (cancelledRef.current) throw new Error('Cancelled');
 
           const mime = target === 'mp3' ? 'audio/mpeg' : 'image/gif';
           const blob = new Blob([new Uint8Array(bytes)], { type: mime });
@@ -166,6 +182,8 @@ export function VideoConvertWorkspace() {
           console.error(err);
           failed.push(`${file.name}: ${explainError(getFfmpegLog(), err)}`);
           // the engine may be in a bad state after an error, start fresh next time
+          stopProgressRef.current?.();
+          stopProgressRef.current = null;
           resetFfmpeg();
           if (i < files.length - 1) {
             ffmpeg = await getFfmpeg(setStatusText);
@@ -177,14 +195,22 @@ export function VideoConvertWorkspace() {
         }
       }
 
+      if (cancelledRef.current) throw new Error('Cancelled');
       setProgress(100);
       setLootItems(results);
+      storedResults = true;
       if (results.length > 0) playLevelUp();
       if (failed.length > 0) setErrorMsg(failed.join('\n'));
     } catch (err) {
-      if (!cancelledRef.current && !isTerminatedError(err)) console.error(err);
-      resetFfmpeg();
-      if (cancelledRef.current || isTerminatedError(err)) {
+      const wasCancelled = cancelledRef.current || isTerminatedError(err);
+      if (!wasCancelled) console.error(err);
+      if (!storedResults) {
+        results.forEach((item) => {
+          if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+        });
+      }
+      if (!wasCancelled) resetFfmpeg();
+      if (wasCancelled) {
         setErrorMsg('ยกเลิกงานแล้ว');
       } else {
         setErrorMsg(
@@ -193,13 +219,17 @@ export function VideoConvertWorkspace() {
         );
       }
     } finally {
-      setFfmpegProgressHandler(null);
+      stopProgressRef.current?.();
+      stopProgressRef.current = null;
+      processingRef.current = false;
       setIsCrafting(false);
     }
   };
 
   const handleCancel = () => {
     cancelledRef.current = true;
+    stopProgressRef.current?.();
+    stopProgressRef.current = null;
     resetFfmpeg(); // stops the running job
   };
 

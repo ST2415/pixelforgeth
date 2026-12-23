@@ -43,6 +43,8 @@ export default function TrimVideoPage() {
   const [statusText, setStatusText] = useState<string>('');
   const [detailText, setDetailText] = useState<string>('');
   const cancelledRef = useRef(false);
+  const processingRef = useRef(false);
+  const stopProgressRef = useRef<(() => void) | null>(null);
   const turboJobRef = useRef<TurboJob | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lootItem, setLootItem] = useState<ForgedLootItem | null>(null);
@@ -56,6 +58,18 @@ export default function TrimVideoPage() {
       }
     };
   }, [lootItem]);
+
+  // Stop an active encode when navigating away from this page.
+  useEffect(() => {
+    return () => {
+      stopProgressRef.current?.();
+      stopProgressRef.current = null;
+      if (!processingRef.current) return;
+      cancelledRef.current = true;
+      turboJobRef.current?.cancel();
+      resetFfmpeg();
+    };
+  }, []);
 
   const handleFilesSelected = (incoming: File[]) => {
     setErrorMsg(null);
@@ -86,6 +100,7 @@ export default function TrimVideoPage() {
     setDetailText('');
     setLootItem(null);
     cancelledRef.current = false;
+    processingRef.current = true;
     const startedAt = performance.now();
     let mounted: Awaited<ReturnType<typeof mountInputFile>> | null = null;
 
@@ -93,20 +108,18 @@ export default function TrimVideoPage() {
       const previewUrl = URL.createObjectURL(blob);
       const baseName = file.name.replace(/\.[^/.]+$/, '');
       setProgress(100);
-      setTimeout(() => {
-        setLootItem({
-          id: `trim-${Date.now()}`,
-          originalName: file.name,
-          outputName: `${baseName}_${startSec}s-${endSec}s.${outExt}`,
-          note,
-          originalSize: file.size,
-          outputSize: blob.size,
-          blob,
-          previewUrl,
-        });
-        setIsCrafting(false);
-        playLevelUp();
-      }, 200);
+      setLootItem({
+        id: `trim-${Date.now()}`,
+        originalName: file.name,
+        outputName: `${baseName}_${startSec}s-${endSec}s.${outExt}`,
+        note,
+        originalSize: file.size,
+        outputSize: blob.size,
+        blob,
+        previewUrl,
+      });
+      setIsCrafting(false);
+      playLevelUp();
     };
 
     try {
@@ -133,6 +146,7 @@ export default function TrimVideoPage() {
           });
           turboJobRef.current = job;
           const res = await job.promise;
+          if (cancelledRef.current) throw new Error('Cancelled');
           playHammer();
           finish(
             res.blob,
@@ -150,7 +164,8 @@ export default function TrimVideoPage() {
       }
 
       const ffmpeg = await getFfmpeg(setStatusText);
-      setFfmpegProgressHandler((ratio) => {
+      stopProgressRef.current?.();
+      stopProgressRef.current = setFfmpegProgressHandler((ratio) => {
         setProgress(Math.max(5, Math.round(ratio * 100)));
         setDetailText(etaText(startedAt, ratio));
       });
@@ -176,19 +191,23 @@ export default function TrimVideoPage() {
 
       const exitCode = await ffmpeg.exec([...timeArgs, ...codecArgs, outputName]);
 
-      setFfmpegProgressHandler(null);
+      stopProgressRef.current?.();
+      stopProgressRef.current = null;
+      if (cancelledRef.current) throw new Error('Cancelled');
       playHammer();
       const data = await ffmpeg.readFile(outputName);
       const uint8 = data instanceof Uint8Array ? data : new TextEncoder().encode(data);
       if (exitCode !== 0 || uint8.length < 1024) {
         throw new Error('empty-output');
       }
+      if (cancelledRef.current) throw new Error('Cancelled');
       const blob = new Blob([new Uint8Array(uint8)], { type: outMime });
 
       await mounted.release();
       mounted = null;
       await ffmpeg.deleteFile(outputName).catch(() => {});
 
+      if (cancelledRef.current) throw new Error('Cancelled');
       finish(
         blob,
         outExt,
@@ -197,13 +216,15 @@ export default function TrimVideoPage() {
           : 'ตัดแบบแม่นยำ (เข้ารหัสใหม่เป็น MP4 ด้วย FFmpeg)'
       );
     } catch (err) {
+      const wasCancelled = cancelledRef.current || isTerminatedError(err);
       // Pressing Cancel is normal, not an error, so we do not log it.
-      if (!cancelledRef.current && !isTerminatedError(err)) console.error(err);
+      if (!wasCancelled) console.error(err);
       const memoryMessage = explainMemoryError(getFfmpegLog(), err);
       const engineMessage = explainEngineError(err);
-      setFfmpegProgressHandler(null);
-      resetFfmpeg();
-      if (cancelledRef.current || isTerminatedError(err)) {
+      stopProgressRef.current?.();
+      stopProgressRef.current = null;
+      if (!wasCancelled) resetFfmpeg();
+      if (wasCancelled) {
         setErrorMsg('ยกเลิกงานแล้ว');
       } else {
         setErrorMsg(
@@ -214,12 +235,17 @@ export default function TrimVideoPage() {
       }
       setIsCrafting(false);
     } finally {
+      stopProgressRef.current?.();
+      stopProgressRef.current = null;
+      processingRef.current = false;
       await mounted?.release();
     }
   };
 
   const handleCancel = () => {
     cancelledRef.current = true;
+    stopProgressRef.current?.();
+    stopProgressRef.current = null;
     turboJobRef.current?.cancel();
     resetFfmpeg(); // stops a running FFmpeg job
   };

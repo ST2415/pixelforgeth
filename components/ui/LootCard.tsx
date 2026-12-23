@@ -1,9 +1,8 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React from 'react';
 import { formatBytes, calculateSavedPercent } from '@/lib/formatBytes';
 import { useSound } from '@/components/context/SoundContext';
-import { useGame } from '@/components/context/GameContext';
 import { getRarity } from '@/lib/gameLogic';
 
 // Fixed directions for the reveal burst (Epic and Legendary only)
@@ -73,16 +72,10 @@ function renderPreview(item: ForgedLootItem, color: string) {
 
 export function LootCard({ item }: LootCardProps) {
   const { playClick } = useSound();
-  const { awardForge } = useGame();
   const savedPercent = calculateSavedPercent(item.originalSize, item.outputSize);
   const isCritical = savedPercent >= 50;
   const rarity = getRarity(savedPercent);
   const showBurst = rarity.key === 'epic' || rarity.key === 'legendary';
-
-  // Every forged file gives XP once (awardForge ignores repeated ids).
-  useEffect(() => {
-    awardForge(item.id, item.originalSize, item.outputSize);
-  }, [awardForge, item.id, item.originalSize, item.outputSize]);
 
   const handleDownload = () => {
     playClick();

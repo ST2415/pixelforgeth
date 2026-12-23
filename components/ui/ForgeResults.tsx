@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { LootCard, ForgedLootItem } from '@/components/ui/LootCard';
 import { ForgeSummary } from '@/components/ui/ForgeSummary';
 import { ToolNotice } from '@/components/ui/ToolNotice';
-import { downloadAsZip } from '@/lib/zipHelper';
 import { useSound } from '@/components/context/SoundContext';
+import { useGame } from '@/components/context/GameContext';
+import { downloadAsZip } from '@/lib/zipHelper';
 
 interface ForgeResultsProps {
   items: ForgedLootItem[];
@@ -29,11 +30,19 @@ export function ForgeResults({
   unitLabel,
 }: ForgeResultsProps) {
   const { playClick } = useSound();
+  const { awardForge } = useGame();
   const [zipping, setZipping] = useState(false);
   // Keep the failed item list with the error so a new result set hides stale errors.
   const [zipError, setZipError] = useState<{ items: ForgedLootItem[]; message: string } | null>(
     null
   );
+
+  // Award every forged item, including ones hidden beyond the visible card limit.
+  useEffect(() => {
+    items.forEach((item) => {
+      awardForge(item.id, item.originalSize, item.outputSize);
+    });
+  }, [items, awardForge]);
 
   if (items.length === 0) return null;
 

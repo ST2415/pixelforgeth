@@ -9,6 +9,7 @@ import { ForgeResults } from '@/components/ui/ForgeResults';
 import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
 import { MAX_PDF_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
+import { ENCRYPTED_PDF_MESSAGE, isEncryptedPdfError } from '@/lib/pdfErrors';
 
 type PdfCompressMode = 'rasterize' | 'structure';
 
@@ -104,8 +105,8 @@ async function compressPdfByRasterizing(
         }
       : {}),
   });
-  const srcPdf = await loadingTask.promise;
   try {
+    const srcPdf = await loadingTask.promise;
     const outPdf = await PDFDocument.create();
 
     const totalPages = srcPdf.numPages;
@@ -168,7 +169,7 @@ async function compressPdfByRasterizing(
       blob,
     };
   } finally {
-    await loadingTask.destroy();
+    await loadingTask.destroy().catch(() => {});
   }
 }
 
@@ -207,6 +208,7 @@ export function PdfCompressWorkspace() {
   const [progress, setProgress] = useState<number>(0);
   const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
   const [failedNames, setFailedNames] = useState<string[]>([]);
+  const [encryptedNames, setEncryptedNames] = useState<string[]>([]);
   const [engineFailed, setEngineFailed] = useState<boolean>(false);
   const [inputErrors, setInputErrors] = useState<string[]>([]);
 
@@ -229,11 +231,13 @@ export function PdfCompressWorkspace() {
     setProgress(5);
     setLootItems([]);
     setFailedNames([]);
+    setEncryptedNames([]);
     setEngineFailed(false);
     setInputErrors([]);
 
     const results: ForgedLootItem[] = [];
     const failed: string[] = [];
+    const encrypted: string[] = [];
     let engineProblem = false;
 
     for (let i = 0; i < files.length; i++) {
@@ -254,18 +258,21 @@ export function PdfCompressWorkspace() {
         if (err instanceof Error && /worker|dynamically imported module/i.test(err.message)) {
           engineProblem = true;
         }
-        failed.push(file.name);
+        if (isEncryptedPdfError(err)) {
+          encrypted.push(file.name);
+        } else {
+          failed.push(file.name);
+        }
       }
       setProgress(Math.round(((i + 1) / files.length) * 100));
     }
 
-    setTimeout(() => {
-      setFailedNames(failed);
-      setEngineFailed(engineProblem);
-      setLootItems(results);
-      setIsCrafting(false);
-      if (results.length > 0) playLevelUp();
-    }, 200);
+    setFailedNames(failed);
+    setEncryptedNames(encrypted);
+    setEngineFailed(engineProblem);
+    setLootItems(results);
+    setIsCrafting(false);
+    if (results.length > 0) playLevelUp();
   };
 
   return (
@@ -297,6 +304,7 @@ export function PdfCompressWorkspace() {
           setFiles([]);
           setLootItems([]);
           setFailedNames([]);
+          setEncryptedNames([]);
           setEngineFailed(false);
           setInputErrors([]);
         }}
@@ -314,9 +322,16 @@ export function PdfCompressWorkspace() {
         </ToolNotice>
       )}
 
+      {encryptedNames.length > 0 && !engineFailed && (
+        <ToolNotice>
+          {ENCRYPTED_PDF_MESSAGE} ({encryptedNames.join(', ')})
+        </ToolNotice>
+      )}
+
       {failedNames.length > 0 && !engineFailed && (
         <ToolNotice>
-          ย่อไฟล์เหล่านี้ไม่สำเร็จ (อาจถูกล็อกรหัสผ่านหรือเสียหาย): {failedNames.join(', ')}
+          ย่อไฟล์เหล่านี้ไม่สำเร็จ (ไฟล์อาจเสียหายหรือมีโครงสร้างที่ไม่รองรับ):{' '}
+          {failedNames.join(', ')}
         </ToolNotice>
       )}
 

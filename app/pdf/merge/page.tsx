@@ -9,6 +9,7 @@ import { ForgeResults } from '@/components/ui/ForgeResults';
 import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
 import { MAX_PDF_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
+import { ENCRYPTED_PDF_MESSAGE, isEncryptedPdfError } from '@/lib/pdfErrors';
 
 export default function MergePdfPage() {
   const [files, setFiles] = useState<File[]>([]);
@@ -60,21 +61,23 @@ export default function MergePdfPage() {
       const cleanName = (outputName.trim() || 'merged_forged').replace(/\.pdf$/i, '') + '.pdf';
 
       setProgress(100);
-      setTimeout(() => {
-        setLootItem({
-          id: `merge-${Date.now()}`,
-          originalName: `${files.length} PDF files`,
-          outputName: cleanName,
-          originalSize: totalInputBytes,
-          outputSize: blob.size,
-          blob,
-        });
-        setIsCrafting(false);
-        playLevelUp();
-      }, 200);
+      setLootItem({
+        id: `merge-${Date.now()}`,
+        originalName: `${files.length} PDF files`,
+        outputName: cleanName,
+        originalSize: totalInputBytes,
+        outputSize: blob.size,
+        blob,
+      });
+      setIsCrafting(false);
+      playLevelUp();
     } catch (err) {
       console.error(err);
-      setErrorMsg('รวมไฟล์ PDF ไม่สำเร็จ อาจมีไฟล์ที่ล็อกรหัสผ่านหรือเสียหาย');
+      setErrorMsg(
+        isEncryptedPdfError(err)
+          ? ENCRYPTED_PDF_MESSAGE
+          : 'รวมไฟล์ PDF ไม่สำเร็จ ไฟล์อาจเสียหายหรือมีโครงสร้างที่ไม่รองรับ'
+      );
       setIsCrafting(false);
     }
   };

@@ -12,6 +12,13 @@ describe('formatBytes', () => {
     expect(formatBytes(1536, 0)).toBe('2 KB');
     expect(formatBytes(1536, 2)).toBe('1.5 KB');
   });
+
+  it('guards invalid sizes and clamps the unit index', () => {
+    expect(formatBytes(-1)).toBe('0 B');
+    expect(formatBytes(Number.NaN)).toBe('0 B');
+    expect(formatBytes(Number.POSITIVE_INFINITY)).toBe('0 B');
+    expect(formatBytes(1024 ** 5)).toBe('1024 TB');
+  });
 });
 
 describe('calculateSavedPercent', () => {
@@ -22,5 +29,7 @@ describe('calculateSavedPercent', () => {
 
   it('handles a zero or invalid original size', () => {
     expect(calculateSavedPercent(0, 100)).toBe(0);
+    expect(calculateSavedPercent(1000, Number.NaN)).toBe(0);
+    expect(calculateSavedPercent(Number.POSITIVE_INFINITY, 100)).toBe(0);
   });
 });

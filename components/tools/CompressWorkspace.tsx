@@ -134,12 +134,10 @@ export function CompressWorkspace() {
       setProgress(pct);
     }
 
-    setTimeout(() => {
-      setFailedNames(failed);
-      setLootItems(results);
-      setIsCrafting(false);
-      if (results.length > 0) playLevelUp();
-    }, 250);
+    setFailedNames(failed);
+    setLootItems(results);
+    setIsCrafting(false);
+    if (results.length > 0) playLevelUp();
   };
 
   return (

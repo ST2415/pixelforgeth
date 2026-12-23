@@ -49,6 +49,7 @@ const GameContext = createContext<GameContextValue | null>(null);
 const saveListeners = new Set<() => void>();
 let cachedRawSave: string | null | undefined;
 let cachedSave: SaveData = EMPTY_SAVE;
+let saveWriteFailed = false;
 
 function subscribeSave(onChange: () => void) {
   saveListeners.add(onChange);
@@ -70,6 +71,9 @@ function readSaveSnapshot(): SaveData {
     // Storage can be blocked (private mode). Keep whatever is already in memory.
     return cachedSave;
   }
+  // A failed write could not update storage, so don't let the old stored value
+  // replace progress that only exists in memory for this visit.
+  if (saveWriteFailed) return cachedSave;
   if (raw !== cachedRawSave) {
     cachedRawSave = raw;
     cachedSave = parseSave(raw);
@@ -87,8 +91,10 @@ function writeSaveSnapshot(next: SaveData) {
   try {
     window.localStorage.setItem(SAVE_KEY, raw);
     cachedRawSave = raw;
+    saveWriteFailed = false;
   } catch {
     // Ignore: progress just won't persist, but it still counts for this visit.
+    saveWriteFailed = true;
   }
   saveListeners.forEach((listener) => listener());
 }
@@ -133,15 +139,22 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
   const awardedRef = useRef<Set<string>>(new Set());
   const toastIdRef = useRef(0);
-  const timersRef = useRef<number[]>([]);
+  const timersRef = useRef<Set<number>>(new Set());
 
   const schedule = useCallback((fn: () => void, ms: number) => {
-    timersRef.current.push(window.setTimeout(fn, ms));
+    const id = window.setTimeout(() => {
+      timersRef.current.delete(id);
+      fn();
+    }, ms);
+    timersRef.current.add(id);
   }, []);
 
   useEffect(() => {
     const timers = timersRef.current;
-    return () => timers.forEach((t) => window.clearTimeout(t));
+    return () => {
+      timers.forEach((t) => window.clearTimeout(t));
+      timers.clear();
+    };
   }, []);
 
   const pushToast = useCallback(

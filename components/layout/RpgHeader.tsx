@@ -16,7 +16,7 @@ export function RpgHeader() {
         <Link
           href="/"
           onClick={playClick}
-          className="flex items-center gap-3 group focus:outline-none"
+          className="flex items-center gap-3 group"
         >
           <div className="bg-[#1d1f29] p-1.5 border-2 border-[#36384a] group-hover:border-[#ffd780] transition-colors">
             <PixelAnvilIcon size={32} />
@@ -35,27 +35,31 @@ export function RpgHeader() {
 
         {/* แถบสถานะ RPG ขวา */}
         <div className="flex items-center gap-3 sm:gap-4">
-          {/* Privacy reminder + live player status */}
-          <span
-            className="hidden lg:inline-flex items-center gap-1.5 font-pixel text-[8px] text-[#99ff88] px-2.5 py-2 bg-[#1d1f29] border-2 border-[#36384a]"
-            title="ไฟล์ทั้งหมดประมวลผลในเบราว์เซอร์ของคุณ"
-          >
-            🛡️ LOCAL ONLY
-          </span>
           <GameHud />
 
-          {/* ปุ่มเปิด/ปิดเสียง 8-bit */}
-          <button
-            type="button"
-            onClick={toggleSfx}
-            className="pixel-btn-secondary px-3 py-2 flex items-center gap-2 text-xs font-bold"
-            aria-label="Toggle 8-bit sound effects"
-          >
-            <span>{sfxEnabled ? '🔊' : '🔇'}</span>
-            <span className="font-pixel text-[10px] text-[#ffd780]">
-              SFX: {sfxEnabled ? 'ON' : 'OFF'}
+          {/* Privacy reminder + audio control stay grouped together */}
+          <div className="flex items-center gap-2">
+            <span
+              className="hidden lg:inline-flex items-center gap-1.5 font-pixel text-[8px] text-[#99ff88] px-2.5 py-2 bg-[#1d1f29] border-2 border-[#36384a]"
+              title="ไฟล์ทั้งหมดประมวลผลในเบราว์เซอร์ของคุณ"
+            >
+              🛡️ LOCAL ONLY
             </span>
-          </button>
+
+            {/* ปุ่มเปิด/ปิดเสียง 8-bit */}
+            <button
+              type="button"
+              onClick={toggleSfx}
+              className="pixel-btn-secondary px-3 py-2 flex items-center gap-2 text-xs font-bold"
+              aria-label="Toggle 8-bit sound effects"
+              aria-pressed={sfxEnabled}
+            >
+              <span>{sfxEnabled ? '🔊' : '🔇'}</span>
+              <span className="font-pixel text-[10px] text-[#ffd780]">
+                SFX: {sfxEnabled ? 'ON' : 'OFF'}
+              </span>
+            </button>
+          </div>
         </div>
       </div>
     </header>

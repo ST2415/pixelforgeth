@@ -36,6 +36,14 @@ const securityHeaders = [
 
 const nextConfig = {
   poweredByHeader: false,
+  // `next dev` exposes a Network URL for phones on the same Wi-Fi. Allow common
+  // private LAN origins so HMR and dev assets work there instead of failing/reloading.
+  allowedDevOrigins: [
+    '10.*.*.*',
+    '192.168.*.*',
+    ...Array.from({ length: 16 }, (_, i) => `172.${16 + i}.*.*`),
+    '*.local',
+  ],
   async headers() {
     return [
       {

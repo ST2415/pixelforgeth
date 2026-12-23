@@ -30,4 +30,11 @@ describe('rangeLabel', () => {
     expect(rangeLabel([4])).toBe('4');
     expect(rangeLabel([2, 3, 4])).toBe('2-4');
   });
+
+  it('compresses each contiguous run instead of spanning gaps', () => {
+    expect(rangeLabel([1, 2, 3, 7, 8])).toBe('1-3, 7-8');
+    expect(rangeLabel([1, 3])).toBe('1, 3');
+    expect(rangeLabel([8, 7, 1, 2, 3])).toBe('1-3, 7-8');
+    expect(rangeLabel([])).toBe('');
+  });
 });

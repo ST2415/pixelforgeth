@@ -82,12 +82,13 @@ export function ForgeHero() {
   const [hit, setHit] = useState(false);
   const sparkId = useRef(0);
   const comboTimer = useRef<number | null>(null);
-  const timers = useRef<number[]>([]);
+  const timers = useRef<Set<number>>(new Set());
 
   useEffect(() => {
     const list = timers.current;
     return () => {
       list.forEach((t) => window.clearTimeout(t));
+      list.clear();
       if (comboTimer.current) window.clearTimeout(comboTimer.current);
     };
   }, []);
@@ -98,8 +99,16 @@ export function ForgeHero() {
     if (comboTimer.current) window.clearTimeout(comboTimer.current);
     comboTimer.current = window.setTimeout(() => setCombo(0), 1600);
 
+    const later = (fn: () => void, ms: number) => {
+      const id = window.setTimeout(() => {
+        timers.current.delete(id);
+        fn();
+      }, ms);
+      timers.current.add(id);
+    };
+
     setHit(true);
-    timers.current.push(window.setTimeout(() => setHit(false), 170));
+    later(() => setHit(false), 170);
 
     const fresh: Spark[] = Array.from({ length: 8 }, (_, i) => {
       const angle = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.4;
@@ -113,9 +122,7 @@ export function ForgeHero() {
     });
     setSparks((prev) => [...prev, ...fresh]);
     const ids = new Set(fresh.map((s) => s.id));
-    timers.current.push(
-      window.setTimeout(() => setSparks((prev) => prev.filter((s) => !ids.has(s.id))), 600)
-    );
+    later(() => setSparks((prev) => prev.filter((s) => !ids.has(s.id))), 600);
   }, [playHammer]);
 
   return (
@@ -142,12 +149,12 @@ export function ForgeHero() {
         <button type="button" className="pf-dialog" onClick={advance}>
           <PixelSmith talking={!done} />
           <div className="flex-1 min-w-0">
-            <p className="font-pixel text-[9px] text-[#ffd780] mb-2">ช่างตีเหล็กเฒ่า</p>
+            <span className="mb-2 block text-xs font-bold text-[#ffd780]">ช่างตีเหล็กเฒ่า</span>
             <span className="sr-only">{line}</span>
-            <p className="pf-dialog-text" aria-hidden="true">
+            <span className="pf-dialog-text block" aria-hidden="true">
               {line.slice(0, displayLength)}
               {!done && <span className="animate-pixel-cursor text-[#ffd780]">▌</span>}
-            </p>
+            </span>
           </div>
           <span className="pf-dialog-next font-pixel text-[10px] text-[#ffd780]" aria-hidden="true">
             {done ? '▼' : ''}

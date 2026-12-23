@@ -5,6 +5,7 @@ import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
 import { ForgedLootItem } from '@/components/ui/LootCard';
 import { ForgeResults } from '@/components/ui/ForgeResults';
+import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
 import { LargeVideoNotice } from '@/components/ui/LargeVideoNotice';
 import { formatClock } from '@/lib/timeFormat';
@@ -40,6 +41,8 @@ export function VideoCompressWorkspace() {
   const [statusText, setStatusText] = useState<string>('');
   const [detailText, setDetailText] = useState<string>('');
   const cancelledRef = useRef(false);
+  const processingRef = useRef(false);
+  const stopProgressRef = useRef<(() => void) | null>(null);
   const turboJobRef = useRef<TurboJob | null>(null);
   const [mode, setMode] = useState<'auto' | 'compat'>('auto');
   const turboOk = useSyncExternalStore(
@@ -59,6 +62,18 @@ export function VideoCompressWorkspace() {
       });
     };
   }, [lootItems]);
+
+  // Navigation/unmount must stop an active encoding job instead of leaving it running in the background.
+  useEffect(() => {
+    return () => {
+      stopProgressRef.current?.();
+      stopProgressRef.current = null;
+      if (!processingRef.current) return;
+      cancelledRef.current = true;
+      turboJobRef.current?.cancel();
+      resetFfmpeg();
+    };
+  }, []);
 
   const handleFilesSelected = (incoming: File[]) => {
     setErrorMsg(null);
@@ -82,15 +97,18 @@ export function VideoCompressWorkspace() {
     setDetailText('');
     setLootItems([]);
     cancelledRef.current = false;
+    processingRef.current = true;
     const startedAt = performance.now();
     let mounted: Awaited<ReturnType<typeof mountInputFile>> | null = null;
+    const results: ForgedLootItem[] = [];
+    let storedResults = false;
 
     try {
-      const results: ForgedLootItem[] = [];
       const useTurbo = mode === 'auto' && isTurboSupported();
       let ffmpeg: Awaited<ReturnType<typeof getFfmpeg>> | null = null;
 
       for (let i = 0; i < files.length; i++) {
+        if (cancelledRef.current) throw new Error('Cancelled');
         const file = files[i];
         const baseName = file.name.replace(/\.[^/.]+$/, '');
         let blob: Blob | null = null;
@@ -119,6 +137,7 @@ export function VideoCompressWorkspace() {
             });
             turboJobRef.current = job;
             const res = await job.promise;
+            if (cancelledRef.current) throw new Error('Cancelled');
             blob = res.blob;
             extension = res.extension;
             method = `⚡ Turbo ${res.codecLabel} • เร็ว ${(res.durationSec / Math.max(0.1, res.elapsedSec)).toFixed(1)}× ของความยาววิดีโอ`;
@@ -139,7 +158,8 @@ export function VideoCompressWorkspace() {
 
           const outputNameInternal = `output_${i}.mp4`;
 
-          setFfmpegProgressHandler((ratio) => {
+          stopProgressRef.current?.();
+          stopProgressRef.current = setFfmpegProgressHandler((ratio) => {
             const overall = (i + ratio) / files.length;
             setProgress(Math.max(2, Math.round(overall * 100)));
             setDetailText(etaText(startedAt, overall));
@@ -160,6 +180,7 @@ export function VideoCompressWorkspace() {
 
           const exitCode = await ffmpeg.exec(args);
           if (exitCode !== 0) throw new Error(`ffmpeg exit code ${exitCode}`);
+          if (cancelledRef.current) throw new Error('Cancelled');
           playHammer();
 
           const data = await ffmpeg.readFile(outputNameInternal);
@@ -171,6 +192,8 @@ export function VideoCompressWorkspace() {
           mounted = null;
           await ffmpeg.deleteFile(outputNameInternal).catch(() => {});
         }
+
+        if (cancelledRef.current) throw new Error('Cancelled');
 
         if (blob.size >= file.size) {
           // Already well compressed: hand back the original so we never make it bigger.
@@ -198,16 +221,24 @@ export function VideoCompressWorkspace() {
         }
       }
 
+      if (cancelledRef.current) throw new Error('Cancelled');
       setLootItems(results);
+      storedResults = true;
       setProgress(100);
       playLevelUp();
     } catch (err) {
+      const wasCancelled = cancelledRef.current || isTerminatedError(err);
       // Pressing Cancel is normal, not an error, so we do not log it.
-      if (!cancelledRef.current && !isTerminatedError(err)) console.error(err);
+      if (!wasCancelled) console.error(err);
+      if (!storedResults) {
+        results.forEach((item) => {
+          if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+        });
+      }
       const memoryMessage = explainMemoryError(getFfmpegLog(), err);
       const engineMessage = explainEngineError(err);
-      resetFfmpeg();
-      if (cancelledRef.current || isTerminatedError(err)) {
+      if (!wasCancelled) resetFfmpeg();
+      if (wasCancelled) {
         setErrorMsg('ยกเลิกงานแล้ว');
       } else {
         setErrorMsg(
@@ -215,14 +246,18 @@ export function VideoCompressWorkspace() {
         );
       }
     } finally {
+      stopProgressRef.current?.();
+      stopProgressRef.current = null;
       await mounted?.release();
-      setFfmpegProgressHandler(null);
+      processingRef.current = false;
       setIsCrafting(false);
     }
   };
 
   const handleCancel = () => {
     cancelledRef.current = true;
+    stopProgressRef.current?.();
+    stopProgressRef.current = null;
     turboJobRef.current?.cancel();
     resetFfmpeg(); // stops a running FFmpeg job
   };
@@ -260,11 +295,7 @@ export function VideoCompressWorkspace() {
         accentColor="#99ff88"
       />
 
-      {errorMsg && (
-        <div className="rpg-panel p-4 border-[#ffd780] text-xs sm:text-sm text-[#ffd780]">
-          ⚠️ {errorMsg}
-        </div>
-      )}
+      {errorMsg && <ToolNotice>{errorMsg}</ToolNotice>}
 
       <div className="rpg-window p-5 sm:p-6 space-y-5">
         <div className="flex items-center justify-between border-b-2 border-[#36384a] pb-3">

@@ -43,7 +43,30 @@ export function parsePageRanges(text: string, pageCount: number): ParsedRanges {
   return { ranges, error: null };
 }
 
+/** Compresses sorted pages into runs: [1, 2, 3, 7, 8] -> "1-3, 7-8". */
 export function rangeLabel(pages: number[]): string {
-  if (pages.length === 1) return String(pages[0]);
-  return `${pages[0]}-${pages[pages.length - 1]}`;
+  if (pages.length === 0) return '';
+
+  const sorted = Array.from(new Set(pages)).sort((a, b) => a - b);
+  const parts: string[] = [];
+  let start = sorted[0];
+  let end = sorted[0];
+
+  const flush = () => {
+    parts.push(start === end ? String(start) : `${start}-${end}`);
+  };
+
+  for (let i = 1; i < sorted.length; i++) {
+    const page = sorted[i];
+    if (page === end + 1) {
+      end = page;
+    } else {
+      flush();
+      start = page;
+      end = page;
+    }
+  }
+  flush();
+
+  return parts.join(', ');
 }

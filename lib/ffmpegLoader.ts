@@ -12,7 +12,9 @@ export { formatDuration };
 const ENGINE_BASE = '/ffmpeg';
 
 let instance: FFmpeg | null = null;
+let pendingInstance: FFmpeg | null = null;
 let loading: Promise<FFmpeg> | null = null;
+let loadGeneration = 0;
 let progressHandler: ((ratio: number) => void) | null = null;
 let logLines: string[] = [];
 
@@ -63,9 +65,18 @@ function readLogLine(message: string) {
   }
 }
 
-/** Tell the loader who wants progress updates (0 to 1). Pass null to stop. */
-export function setFfmpegProgressHandler(handler: ((ratio: number) => void) | null) {
+/**
+ * Tell the loader who wants progress updates (0 to 1). Pass null to stop.
+ * Returns a cleanup that stops updates only while this handler is still active,
+ * so a finishing old job cannot clear a newer job's progress handler.
+ */
+export function setFfmpegProgressHandler(
+  handler: ((ratio: number) => void) | null
+): () => void {
   progressHandler = handler;
+  return () => {
+    if (progressHandler === handler) progressHandler = null;
+  };
 }
 
 /** The last lines FFmpeg printed. Useful to explain an error to the user. */
@@ -129,10 +140,12 @@ async function loadEngine(ffmpeg: FFmpeg, onStatus?: (text: string) => void) {
     throw new FfmpegEngineError('FFmpeg worker files are missing', missingWorker);
   }
 
+  let coreURL: string | null = null;
+  let wasmURL: string | null = null;
   try {
     onStatus?.('กำลังปลุกเอนจิน FFmpeg ในเบราว์เซอร์...');
-    const coreURL = await downloadAsBlobUrl(`${ENGINE_BASE}/ffmpeg-core.js`, 'text/javascript');
-    const wasmURL = await downloadAsBlobUrl(`${ENGINE_BASE}/ffmpeg-core.wasm`, 'application/wasm');
+    coreURL = await downloadAsBlobUrl(`${ENGINE_BASE}/ffmpeg-core.js`, 'text/javascript');
+    wasmURL = await downloadAsBlobUrl(`${ENGINE_BASE}/ffmpeg-core.wasm`, 'application/wasm');
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, reject) => {
@@ -150,6 +163,9 @@ async function loadEngine(ffmpeg: FFmpeg, onStatus?: (text: string) => void) {
   } catch (err) {
     console.warn('[ffmpeg] could not load the engine', err);
     if (err instanceof FfmpegEngineError) throw err;
+  } finally {
+    if (coreURL) URL.revokeObjectURL(coreURL);
+    if (wasmURL) URL.revokeObjectURL(wasmURL);
   }
 
   throw new FfmpegEngineError(
@@ -172,8 +188,10 @@ export function getFfmpeg(onStatus?: (text: string) => void): Promise<FFmpeg> {
   if (instance?.loaded) return Promise.resolve(instance);
   if (loading) return loading;
 
-  loading = (async () => {
+  const generation = loadGeneration;
+  const request = (async () => {
     const ffmpeg = new FFmpeg();
+    pendingInstance = ffmpeg;
 
     ffmpeg.on('progress', ({ progress }) => {
       if (!progressHandler || !Number.isFinite(progress)) return;
@@ -186,21 +204,53 @@ export function getFfmpeg(onStatus?: (text: string) => void): Promise<FFmpeg> {
       readLogLine(message);
     });
 
-    await loadEngine(ffmpeg, onStatus);
+    try {
+      await loadEngine(ffmpeg, onStatus);
+    } catch (err) {
+      try {
+        ffmpeg.terminate();
+      } catch {
+        // already stopped
+      }
+      if (generation !== loadGeneration) throw new Error('FFmpeg engine load cancelled');
+      throw err;
+    } finally {
+      if (pendingInstance === ffmpeg) pendingInstance = null;
+    }
+
+    // resetFfmpeg() may have been called while the engine was loading (Cancel/unmount).
+    if (generation !== loadGeneration) {
+      try {
+        ffmpeg.terminate();
+      } catch {
+        // already stopped
+      }
+      throw new Error('FFmpeg engine load cancelled');
+    }
+
     instance = ffmpeg;
     return ffmpeg;
   })();
 
-  // If loading fails, allow a new try next time.
-  loading.catch(() => {
-    loading = null;
+  loading = request;
+  // If loading fails, allow a new try next time (but never clear a newer request).
+  request.catch(() => {
+    if (loading === request) loading = null;
   });
 
-  return loading;
+  return request;
 }
 
 /** Use after a failed command: the next call to getFfmpeg starts a clean engine. */
 export function resetFfmpeg() {
+  loadGeneration += 1;
+  try {
+    pendingInstance?.terminate();
+  } catch {
+    // already stopped
+  }
+  pendingInstance = null;
+
   try {
     instance?.terminate();
   } catch {

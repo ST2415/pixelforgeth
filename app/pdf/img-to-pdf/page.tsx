@@ -58,37 +58,36 @@ export default function ImagesToPdfPage() {
     setInputErrors([]);
 
     try {
-    const pdfDoc = await PDFDocument.create();
-    let totalInputBytes = 0;
+      const pdfDoc = await PDFDocument.create();
+      let totalInputBytes = 0;
 
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-      totalInputBytes += file.size;
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        totalInputBytes += file.size;
 
-      const normalized = await normalizeImageForPdf(file);
-      const embedded =
-        normalized.type === 'jpg'
-          ? await pdfDoc.embedJpg(normalized.bytes)
-          : await pdfDoc.embedPng(normalized.bytes);
+        const normalized = await normalizeImageForPdf(file);
+        const embedded =
+          normalized.type === 'jpg'
+            ? await pdfDoc.embedJpg(normalized.bytes)
+            : await pdfDoc.embedPng(normalized.bytes);
 
-      const page = pdfDoc.addPage([embedded.width, embedded.height]);
-      page.drawImage(embedded, {
-        x: 0,
-        y: 0,
-        width: embedded.width,
-        height: embedded.height,
-      });
+        const page = pdfDoc.addPage([embedded.width, embedded.height]);
+        page.drawImage(embedded, {
+          x: 0,
+          y: 0,
+          width: embedded.width,
+          height: embedded.height,
+        });
 
-      playHammer();
-      setProgress(Math.round(((i + 1) / files.length) * 90));
-    }
+        playHammer();
+        setProgress(Math.round(((i + 1) / files.length) * 90));
+      }
 
-    const pdfBytes = await pdfDoc.save({ useObjectStreams: true });
-    const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
-    const cleanName = (outputName.trim() || 'images_forged').replace(/\.pdf$/i, '') + '.pdf';
+      const pdfBytes = await pdfDoc.save({ useObjectStreams: true });
+      const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
+      const cleanName = (outputName.trim() || 'images_forged').replace(/\.pdf$/i, '') + '.pdf';
 
-    setProgress(100);
-    setTimeout(() => {
+      setProgress(100);
       setLootItem({
         id: `img2pdf-${Date.now()}`,
         originalName: `${files.length} images`,
@@ -99,7 +98,6 @@ export default function ImagesToPdfPage() {
       });
       setIsCrafting(false);
       playLevelUp();
-    }, 200);
     } catch (err) {
       console.error(err);
       setErrorMsg(err instanceof Error ? err.message : 'สร้างไฟล์ PDF ไม่สำเร็จ');

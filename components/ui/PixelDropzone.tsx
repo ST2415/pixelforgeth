@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { PixelAnvilIcon } from './PixelAnvilIcon';
 import { formatBytes } from '@/lib/formatBytes';
 import { useSound } from '@/components/context/SoundContext';
@@ -27,9 +27,16 @@ export function PixelDropzone({
   accentColor = '#ffd780',
 }: PixelDropzoneProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const hitTimerRef = useRef<number | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isHit, setIsHit] = useState(false);
   const { playClick, playHammer } = useSound();
+
+  useEffect(() => {
+    return () => {
+      if (hitTimerRef.current !== null) window.clearTimeout(hitTimerRef.current);
+    };
+  }, []);
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -43,7 +50,11 @@ export function PixelDropzone({
 
   const triggerHit = () => {
     setIsHit(true);
-    window.setTimeout(() => setIsHit(false), 320);
+    if (hitTimerRef.current !== null) window.clearTimeout(hitTimerRef.current);
+    hitTimerRef.current = window.setTimeout(() => {
+      setIsHit(false);
+      hitTimerRef.current = null;
+    }, 320);
   };
 
   const handleDrop = (e: React.DragEvent) => {

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { PDFDocument } from 'pdf-lib';
 import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
@@ -10,6 +10,7 @@ import { ToolHeader } from '@/components/ui/ToolHeader';
 import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
 import { parsePageRanges, rangeLabel } from '@/lib/pdfRanges';
+import { ENCRYPTED_PDF_MESSAGE, isEncryptedPdfError } from '@/lib/pdfErrors';
 import {
   MAX_PDF_LABEL,
   exceedsInputLimit,
@@ -24,12 +25,6 @@ const MODES: { key: SplitMode; label: string; hint: string }[] = [
   { key: 'chunk', label: 'แบ่งทุก N หน้า', hint: 'แบ่งเอกสารเป็นส่วนละเท่า ๆ กัน' },
 ];
 
-const ENCRYPTED_MESSAGE = 'ไฟล์ PDF นี้ถูกล็อกด้วยรหัสผ่าน กรุณาปลดล็อกก่อนแล้วลองใหม่';
-
-function isEncryptedError(err: unknown): boolean {
-  return err instanceof Error && /encrypt/i.test(`${err.name} ${err.message}`);
-}
-
 export function PdfSplitWorkspace() {
   const [file, setFile] = useState<File | null>(null);
   const [pageCount, setPageCount] = useState<number>(0);
@@ -41,10 +36,18 @@ export function PdfSplitWorkspace() {
   const [progress, setProgress] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
+  const readIdRef = useRef(0);
 
   const { playClick, playHammer, playLevelUp } = useSound();
 
+  useEffect(() => {
+    return () => {
+      readIdRef.current += 1;
+    };
+  }, []);
+
   const handleFilesSelected = async (incoming: File[]) => {
+    const readId = ++readIdRef.current;
     setErrorMsg(null);
     setLootItems([]);
     setPageCount(0);
@@ -66,10 +69,14 @@ export function PdfSplitWorkspace() {
 
     try {
       const doc = await PDFDocument.load(await pdf.arrayBuffer());
+      if (readId !== readIdRef.current) return;
       setPageCount(doc.getPageCount());
     } catch (err) {
+      if (readId !== readIdRef.current) return;
       setFile(null);
-      setErrorMsg(isEncryptedError(err) ? ENCRYPTED_MESSAGE : 'อ่านไฟล์ PDF นี้ไม่ได้ ไฟล์อาจเสียหาย');
+      setErrorMsg(
+        isEncryptedPdfError(err) ? ENCRYPTED_PDF_MESSAGE : 'อ่านไฟล์ PDF นี้ไม่ได้ ไฟล์อาจเสียหาย'
+      );
     }
   };
 
@@ -160,7 +167,11 @@ export function PdfSplitWorkspace() {
       playLevelUp();
     } catch (err) {
       console.error(err);
-      setErrorMsg(isEncryptedError(err) ? ENCRYPTED_MESSAGE : 'แยกหน้า PDF ไม่สำเร็จ ไฟล์อาจเสียหายหรือมีโครงสร้างที่ไม่รองรับ');
+      setErrorMsg(
+        isEncryptedPdfError(err)
+          ? ENCRYPTED_PDF_MESSAGE
+          : 'แยกหน้า PDF ไม่สำเร็จ ไฟล์อาจเสียหายหรือมีโครงสร้างที่ไม่รองรับ'
+      );
     } finally {
       setIsCrafting(false);
     }
@@ -185,11 +196,13 @@ export function PdfSplitWorkspace() {
         files={file ? [file] : []}
         onFilesSelected={handleFilesSelected}
         onRemoveFile={() => {
+          readIdRef.current += 1;
           setFile(null);
           setPageCount(0);
           setLootItems([]);
         }}
         onClearAll={() => {
+          readIdRef.current += 1;
           setFile(null);
           setPageCount(0);
           setLootItems([]);

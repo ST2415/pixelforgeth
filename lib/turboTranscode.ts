@@ -69,6 +69,10 @@ export function startTurboTranscode(file: File, options: TurboOptions): TurboJob
   let cancelled = false;
   let conversion: Conversion | null = null;
 
+  const throwIfCancelled = () => {
+    if (cancelled) throw new Error('Turbo cancelled');
+  };
+
   const run = async (): Promise<TurboResult> => {
     if (!isTurboSupported()) throw new TurboUnsupportedError('WebCodecs is not available');
 
@@ -85,15 +89,17 @@ export function startTurboTranscode(file: File, options: TurboOptions): TurboJob
       WebMOutputFormat,
       getFirstEncodableVideoCodec,
     } = mb;
-    if (cancelled) throw new TurboUnsupportedError('Cancelled');
+    throwIfCancelled();
     // BlobSource reads the file piece by piece, so multi-GB files never fill the memory.
     const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
 
     const videoTrack = await input.getPrimaryVideoTrack();
+    throwIfCancelled();
     if (!videoTrack) throw new TurboUnsupportedError('No video track found');
     if (!(await videoTrack.canDecode())) {
       throw new TurboUnsupportedError('This browser cannot decode the video format');
     }
+    throwIfCancelled();
 
     // Target size: never larger than the source, and both sides must be even numbers.
     const srcW = videoTrack.displayWidth;
@@ -106,6 +112,7 @@ export function startTurboTranscode(file: File, options: TurboOptions): TurboJob
 
     // H.264 in MP4 plays everywhere. If the browser cannot encode it, use VP9 or AV1 in WebM.
     const codec = await getFirstEncodableVideoCodec(['avc', 'vp9', 'av1'], { width, height, quality });
+    throwIfCancelled();
     if (!codec) throw new TurboUnsupportedError('This browser cannot encode video');
     const useMp4 = codec === 'avc';
 
@@ -117,9 +124,11 @@ export function startTurboTranscode(file: File, options: TurboOptions): TurboJob
     } catch {
       // unknown frame rate: keep the original
     }
+    throwIfCancelled();
 
     const trim = options.trim;
     const durationSec = trim ? trim.end - trim.start : await input.computeDuration();
+    throwIfCancelled();
 
     const output = new Output({
       format: useMp4 ? new Mp4OutputFormat({ fastStart: 'in-memory' }) : new WebMOutputFormat(),
@@ -132,7 +141,10 @@ export function startTurboTranscode(file: File, options: TurboOptions): TurboJob
       trim,
       video: { width, height, fit: 'fill', codec, quality, frameRate, forceTranscode: true },
     });
-    if (cancelled) await conversion.cancel();
+    if (cancelled) {
+      await conversion.cancel().catch(() => {});
+      throw new Error('Turbo cancelled');
+    }
 
     if (!conversion.isValid) {
       const reason = conversion.discardedTracks.map((t) => t.reason).join(', ');
@@ -141,11 +153,14 @@ export function startTurboTranscode(file: File, options: TurboOptions): TurboJob
 
     const convStart = performance.now();
     conversion.onProgress = (ratio, processedSec) => {
+      if (cancelled) return;
       const elapsed = (performance.now() - convStart) / 1000;
       options.onProgress?.(ratio, processedSec, elapsed > 0 ? processedSec / elapsed : 0);
     };
 
+    throwIfCancelled();
     await conversion.execute();
+    throwIfCancelled();
 
     const buffer = (output.target as InstanceType<MediaBunny['BufferTarget']>).buffer;
     if (!buffer) throw new Error('Turbo produced no output');
@@ -165,7 +180,7 @@ export function startTurboTranscode(file: File, options: TurboOptions): TurboJob
     promise: run(),
     cancel: () => {
       cancelled = true;
-      void conversion?.cancel();
+      void conversion?.cancel().catch(() => {});
     },
   };
 }
