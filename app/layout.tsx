@@ -8,6 +8,7 @@ import { SkillSidebar } from '@/components/layout/SkillSidebar';
 import { GameProvider } from '@/components/context/GameContext';
 import { GameOverlays } from '@/components/game/GameOverlays';
 import { PixelAmbient } from '@/components/game/PixelAmbient';
+import { SITE_URL } from '@/lib/siteUrl';
 
 const pressStart2P = Press_Start_2P({
   weight: '400',
@@ -27,13 +28,44 @@ const prompt = Prompt({
   variable: '--font-prompt',
 });
 
+const siteTitle = 'PIXELFORGETH — โรงตีเหล็กจัดการไฟล์พิกเซล 100% Client-Side';
+const siteDescription =
+  'เว็บเครื่องมือย่อขนาดรูปภาพ แปลงไฟล์ รวม/แยก/บีบอัด PDF และตัดต่อวิดีโอในธีมเกม RPG พิกเซล 16-bit ประมวลผลในเบราว์เซอร์ 100% ปลอดภัยไม่ส่งไฟล์ขึ้นเซิร์ฟเวอร์';
+
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: {
-    default: 'PIXELFORGETH — โรงตีเหล็กจัดการไฟล์พิกเซล 100% Client-Side',
+    default: siteTitle,
     template: '%s | PIXELFORGETH (pixelforgeth.com)',
   },
-  description:
-    'เว็บเครื่องมือย่อขนาดรูปภาพ แปลงไฟล์ รวม PDF และตัดต่อวิดีโอในธีมเกม RPG พิกเซล 16-bit ประมวลผลในเบราว์เซอร์ 100% ปลอดภัยไม่ส่งไฟล์ขึ้นเซิร์ฟเวอร์',
+  description: siteDescription,
+  applicationName: 'PIXELFORGETH',
+  keywords: [
+    'PIXELFORGETH',
+    'ย่อขนาดรูปภาพ',
+    'แปลงไฟล์รูปภาพ',
+    'รวม PDF',
+    'แยก PDF',
+    'บีบอัด PDF',
+    'ตัดต่อวิดีโอ',
+    'client-side',
+    'ไม่ส่งไฟล์ขึ้นเซิร์ฟเวอร์',
+  ],
+  icons: {
+    icon: [{ url: '/icon.svg', type: 'image/svg+xml', sizes: 'any' }],
+  },
+  openGraph: {
+    type: 'website',
+    locale: 'th_TH',
+    siteName: 'PIXELFORGETH',
+    title: siteTitle,
+    description: siteDescription,
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: siteTitle,
+    description: siteDescription,
+  },
 };
 
 export default function RootLayout({
@@ -80,8 +112,11 @@ export default function RootLayout({
                     <Link href="/terms" className="hover:text-white hover:underline">
                       ข้อกำหนดการใช้งาน
                     </Link>
+                    <Link href="/licenses" className="hover:text-white hover:underline">
+                      สัญญาอนุญาตซอฟต์แวร์
+                    </Link>
                     <Link href="/legal" className="hover:text-white hover:underline">
-                      ลิขสิทธิ์และสัญญาอนุญาต
+                      ลิขสิทธิ์และกฎหมาย
                     </Link>
                   </nav>
                 </div>

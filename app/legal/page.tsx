@@ -21,6 +21,9 @@ export default function LegalPageRoute() {
             <Link href="/privacy">นโยบายความเป็นส่วนตัว (Privacy Policy)</Link>
           </li>
           <li>
+            <Link href="/licenses">สัญญาอนุญาตซอฟต์แวร์บุคคลที่สาม (Third-Party Licenses)</Link>
+          </li>
+          <li>
             <Link href="/terms">ข้อกำหนดการใช้งาน (Terms of Use)</Link>
           </li>
           <li>
@@ -73,7 +76,8 @@ export default function LegalPageRoute() {
         </ul>
         <p>
           รายการฉบับเต็มรวมถึงเวอร์ชันและหมายเหตุอยู่ใน{' '}
-          <a href="/legal/THIRD_PARTY_NOTICES.txt">THIRD_PARTY_NOTICES.md</a>
+          <a href="/legal/THIRD_PARTY_NOTICES.txt">THIRD_PARTY_NOTICES.md</a> และหน้า{' '}
+          <Link href="/licenses">สัญญาอนุญาตซอฟต์แวร์บุคคลที่สาม</Link>
         </p>
       </LegalSection>
 

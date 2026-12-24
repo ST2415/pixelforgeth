@@ -6,6 +6,16 @@
 - ซอร์สโค้ด: [github.com/ST2415/pixelforgeth](https://github.com/ST2415/pixelforgeth)
 - สัญญาอนุญาต: [MIT](LICENSE)
 
+## ภาพรวมและสถาปัตยกรรม
+
+PIXELFORGETH เป็นเว็บแอปพลิเคชันแบบ **client-only / static-first** ไม่มี backend ไม่มี API route สำหรับอัปโหลดไฟล์ และไม่มีฐานข้อมูล หน้าเว็บทุกหน้าถูก generate ด้วย Next.js App Router (React 19) และ hydrate เป็น client components เฉพาะส่วนที่ต้องโต้ตอบ
+
+- **การประมวลผลไฟล์:** ไฟล์ของผู้ใช้ถูกอ่านและประมวลผลในแท็บเบราว์เซอร์เท่านั้น ผ่าน File/Blob, Canvas, WebAssembly, Worker และ WebCodecs โดยไม่มีการส่งเนื้อหาไฟล์ออกจากอุปกรณ์
+- **เอนจินในเครื่อง:** `scripts/copy-ffmpeg-core.mjs` (ทำงานใน `postinstall`, `predev`, `prebuild`) คัดลอก FFmpeg WebAssembly, worker ของ `@ffmpeg/ffmpeg`, PDF.js worker/data และเอกสารสัญญาอนุญาตไปไว้ใต้ `public/ffmpeg/<hash>/`, `public/pdfjs/<hash>/`, `public/legal/` พร้อมเขียน `public/asset-manifest.json` ให้หน้าเว็บหา path แฮชปัจจุบันได้
+- **แคชและความปลอดภัย:** ไฟล์ใต้ path ที่มีแฮชถูกแคชแบบ `immutable` ส่วน manifest ถูกอ่านแบบ `no-store` และมีสำเนาสำรองที่ `/ffmpeg` กับ `/pdfjs`; CSP และ security headers กำหนดไว้ใน `next.config.mjs`
+- **ไม่พึ่งพาบุคคลที่สามตอนใช้งาน:** ไม่มี analytics, โฆษณา, คุกกี้ติดตาม หรือ CDN ภายนอก; ฟอนต์ถูกโหลดผ่าน `next/font/google` ตอน build แล้วเสิร์ฟจากโดเมนเดียวกัน
+- **ข้อมูลฝั่ง client:** ความคืบหน้าเกมและการตั้งค่าเสียงเก็บใน `localStorage` ของอุปกรณ์เท่านั้น
+
 ## เครื่องมือที่มีในระบบ
 
 | หมวด | เครื่องมือ | เส้นทาง |
@@ -24,19 +34,21 @@
 หน้าข้อมูลและกฎหมาย:
 
 - `/privacy` — นโยบายความเป็นส่วนตัว
+- `/licenses` — สัญญาอนุญาตซอฟต์แวร์บุคคลที่สาม
 - `/terms` — ข้อกำหนดการใช้งาน
 - `/legal` — ลิขสิทธิ์ ซอฟต์แวร์บุคคลที่สาม และสัญญาอนุญาต
 
-## ความเป็นส่วนตัวและความปลอดภัย
+## ความเป็นส่วนตัวและความปลอดภัย (Privacy Model)
 
 - ไฟล์ทุกไฟล์ถูกอ่านและประมวลผลในเบราว์เซอร์ผ่าน File/Blob, Canvas, WebAssembly, WebCodecs, `pdf-lib`, `pdfjs-dist` และ `@ffmpeg/ffmpeg`
-- ไม่มี analytics, โฆษณา, คุกกี้ติดตาม หรือ CDN ภายนอก หน้าเว็บและเอนจินทั้งหมดโหลดจากโดเมนเดียวกัน
+- ไม่มี analytics, โฆษณา, คุกกี้ติดตาม หรือ CDN ภายนอก หน้าเว็บและเอนจินทั้งหมดโหลดจากโดเมนเดียวกัน; ฟอนต์ถูกโหลดผ่าน `next/font/google` เฉพาะตอน build แล้ว self-host ให้บริการจากโดเมนเดียวกัน จึงไม่มีคำขอไปยัง Google ตอนใช้งาน
 - รูปภาพทุกไฟล์ถูกวาดลง Canvas ใหม่เพื่อล้าง EXIF/GPS และ Metadata ก่อนบันทึกหรือฝังลง PDF
 - PDF ที่ล็อกด้วยรหัสผ่านจะถูกปฏิเสธ ไม่สร้างไฟล์ผลลัพธ์ที่เสียหาย
 - ตั้งค่า Security Headers และ Content Security Policy (CSP) ไว้ใน `next.config.mjs` โดยปิด `x-powered-by`
-- เกมในหน้าเว็บเก็บความคืบหน้าไว้ใน `localStorage` ของอุปกรณ์เท่านั้น (`pixelforgeth:save:v1`)
+- เกมในหน้าเว็บเก็บความคืบหน้าไว้ใน `localStorage` ของอุปกรณ์เท่านั้น (`pixelforgeth:save:v1`) และเก็บการตั้งค่าเสียง SFX ไว้ที่ `pixelforgeth:sfx:v1`
+- ไม่มี cookies, บัญชีผู้ใช้ หรือการเก็บเนื้อหาไฟล์; ผู้ให้บริการโฮสติ้งอาจบันทึก access log ตามปกติ (เช่น IP และ URL ที่ร้องขอ) ตามที่อธิบายไว้ใน `/privacy`
 
-รายละเอียดเพิ่มเติมดูที่ [SECURITY.md](SECURITY.md) และ [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+รายละเอียดเพิ่มเติมดูที่ [SECURITY.md](SECURITY.md), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) และหน้า `/privacy`
 
 ## เทคโนโลยีที่ใช้
 
@@ -68,6 +80,8 @@ npm run dev
 - `postinstall`, `predev` และ `prebuild` จะรัน `scripts/copy-ffmpeg-core.mjs` เพื่อคัดลอกเอนจิน FFmpeg, PDF.js worker/data และเอกสารสัญญาอนุญาตไปไว้ใต้ `public/ffmpeg/<hash>/`, `public/pdfjs/<hash>/` และ `public/legal` พร้อมเขียน `public/asset-manifest.json` บอก path ของแฮชปัจจุบัน (มีสำเนาสำรองที่ `public/ffmpeg` และ `public/pdfjs` สำหรับกรณี manifest โหลดไม่ได้)
 - โฟลเดอร์และ manifest ที่สร้างขึ้นถูก ignore ใน git (`public/ffmpeg/`, `public/pdfjs/`, `public/legal/`, `public/asset-manifest.json`) จึงต้องรันคำสั่งข้างต้นก่อน build/start ทุกครั้ง (หรือรัน `npm run postinstall` เอง)
 - หน้าเว็บอ่าน `asset-manifest.json` แบบ `no-store` ทุกครั้งที่โหลดหน้า (fallback เป็น `/ffmpeg` และ `/pdfjs` เมื่อไม่มี manifest) ไฟล์ใต้ `/ffmpeg/<hash>/*` และ `/pdfjs/<hash>/*` ถูกแคชแบบ `immutable` เนื่องจาก path เปลี่ยนตามเนื้อหาแฮช ส่วนสำเนาสำรองที่ไม่มีแฮชจะต้อง revalidate ทุกครั้ง
+- `next/font/google` ดาวน์โหลดฟอนต์ (Press Start 2P, IBM Plex Sans Thai, Prompt) ในขั้นตอน build/dev compile ครั้งแรก จึงต้องมีอินเทอร์เน็ตสำหรับ build หรือมีแฟ้มฟอนต์ใน cache ของ Next อยู่แล้ว หลัง build ฟอนต์จะถูกเสิร์ฟจากโดเมนของเราเองและไม่มีการร้องขอไปยัง Google ตอนใช้งาน
+- หากติดตั้งด้วย `npm ci --ignore-scripts` จะข้าม `postinstall` ให้รัน `npm run postinstall` ก่อน `npm run dev` หรือ `npm run build`
 
 ### Production build
 
@@ -88,6 +102,22 @@ npm run start
 | `npm run test` | รัน Vitest unit tests |
 | `npm run postinstall` | คัดลอกเอนจินและเอกสารกฎหมายไปยัง `public/` |
 
+## ตัวแปรสภาพแวดล้อม (Environment Variables)
+
+ไม่จำเป็นต้องตั้งค่าตัวแปรใด ๆ เพื่อใช้งานเว็บไซต์ ดูตัวอย่างได้ที่ [`.env.example`](.env.example)
+
+| ตัวแปร | ค่าเริ่มต้น | หน้าที่ |
+|---|---|---|
+| `NEXT_PUBLIC_SITE_URL` | `https://pixelforgeth.com` | base URL แบบ absolute (`http`/`https`) สำหรับ `metadataBase`, Open Graph, `/sitemap.xml` และ `/robots.txt` ใช้ตอน build; ถ้าไม่ตั้งหรือค่าไม่ถูกต้องจะ fallback เป็น `https://pixelforgeth.com` |
+
+## การรองรับเบราว์เซอร์ (Browser Support)
+
+- **รูปภาพ:** ใช้ Canvas, Blob และ `createImageBitmap`/Image ของเบราว์เซอร์สมัยใหม่ (Chrome, Edge, Firefox, Safari รุ่นล่าสุด) ต้องมีหน่วยความจำพอสำหรับ Canvas ตามขีดจำกัดด้านล่าง
+- **PDF:** ใช้ `pdf-lib` และ `pdfjs-dist` บน WebAssembly + Worker ต้องเปิดใช้งาน JavaScript และ WebAssembly
+- **วิดีโอ:** ใช้ `@ffmpeg/ffmpeg` ซึ่งเป็น FFmpeg WebAssembly ทำงานได้บนเบราว์เซอร์ที่รองรับ WebAssembly/Worker แต่จะช้ากว่าเพราะประมวลผลบน CPU
+- **โหมด Turbo (WebCodecs):** เครื่องมือวิดีโอบางส่วนจะลองใช้ WebCodecs (`VideoEncoder`/`VideoDecoder` ผ่าน `mediabunny`) ก่อนเพื่อความเร็วสูงสุด หากเบราว์เซอร์หรือไฟล์รองรับไม่ได้ ระบบจะ fallback ไปใช้ FFmpeg WebAssembly โดยอัตโนมัติ (เช่น Safari/Firefox บางรุ่นหรือมือถือ)
+- **localStorage:** หากเบราว์เซอร์บล็อก (เช่น private mode) เกมและ SFX จะยังทำงานได้ในหน่วยความจำของแท็บแต่จะไม่บันทึกข้ามเซสชัน
+
 ## ขีดจำกัดของอินพุต
 
 นโยบายขนาดไฟล์และจำนวนไฟล์กลางอยู่ใน [`lib/inputLimits.ts`](lib/inputLimits.ts) และ [`lib/limits.ts`](lib/limits.ts) โดยหน้าจอจะแสดงข้อความแจ้งเตือนเป็นภาษาไทยเมื่อไฟล์เกินกำหนดหรือมีจำนวนมากกว่าที่รองรับ
@@ -102,25 +132,36 @@ npm run start
 
 - รูปภาพทุกชนิดผ่าน Canvas ใหม่ไม่เกิน 100 ล้านพิกเซลต่อภาพ และการเรนเดอร์ PDF เป็นภาพก็จำกัดไม่เกิน 100 ล้านพิกเซลต่อหน้าเช่นกัน (ลดความละเอียดการเรนเดอร์หากหน้าใหญ่เกิน)
 - เครื่องมือที่รองรับหลายไฟล์จะข้ามไฟล์ส่วนเกินพร้อมแจ้งเตือนเมื่อถึง 50 ไฟล์ต่อรอบ ส่วนเครื่องมือไฟล์เดียวจะใช้ไฟล์แรกและแจ้งเตือนเมื่อเลือกหลายไฟล์
+- การแยกหน้า PDF ทำงานทีละ 1 ไฟล์ และจำกัดผลลัพธ์ไม่เกิน 200 ไฟล์ต่อรอบ (`MAX_PDF_SPLIT_OUTPUT_FILES`)
+- การรวม PDF จะประมวลผลไฟล์ที่ถูกต้องต่อไปเมื่อพบไฟล์ที่เสียหายหรือถูกล็อกด้วยรหัสผ่าน แล้วสรุปรายชื่อไฟล์ที่ถูกข้าม (จะล้มเหลวทั้งงานก็ต่อเมื่อไม่มีไฟล์ใดรวมได้)
 - งานวิดีโอแบบหลายไฟล์จะทำงานต่อเมื่อบางไฟล์ล้มเหลวและสรุปรายชื่อไฟล์ที่ล้มเหลวเมื่อจบ (ยกเว้นการยกเลิกหรือปัญหาเอนจิน FFmpeg ซึ่งจะหยุดทั้งงาน)
 - GIF ที่สร้างจากวิดีโอต้องยาวไม่เกิน 20 วินาที
 - วิดีโอแบบตัดต่อแบบแม่นยำอาจต้องใช้เวลาและหน่วยความจำมาก ขึ้นอยู่กับอุปกรณ์
+- ค่าตัวเลขสำหรับขนาด/เวลา/ความละเอียดต้องเป็นค่าที่ถูกต้องและไม่เกินขีดจำกัดของ Canvas/เครื่องมือ; หน้าจอจะแจ้งเตือนเป็นภาษาไทยก่อนเริ่มประมวลผล
 
 ## โครงสร้างโปรเจกต์
 
 ```text
-app/                     หน้าเว็บ (App Router), metadata, error boundaries, legal pages
+app/                     หน้าเว็บ (App Router), metadata, SEO routes, error boundaries, legal pages
+  icon.svg               favicon/ไอคอน pixel anvil
+  manifest.ts            Web App Manifest (/manifest.webmanifest)
+  robots.ts              /robots.txt
+  sitemap.ts             /sitemap.xml (หน้าหลัก + ทุกเครื่องมือจาก TOOLS_LIST + หน้าข้อมูล)
+  opengraph-image.tsx    รูปภาพ Open Graph/Twitter (สร้างตอน build)
+  privacy/ licenses/ terms/ legal/  หน้าข้อมูลและกฎหมาย
 components/
   context/               GameContext (XP/level), SoundContext (8-bit SFX)
   game/                  Hero, HUD, overlays, count-up/reduced-motion hooks
   layout/                Header, sidebar, LegalPage shell
-  tools/                 Workspaces ของแต่ละเครื่องมือ
+  tools/                 Workspaces ของแต่ละเครื่องมือ + useUnmountRef
   ui/                    Dropzone, progress bar, loot cards, notices ฯลฯ
 lib/
+  siteUrl.ts             จัดการ NEXT_PUBLIC_SITE_URL และ absolute URL
   ffmpegLoader.ts        โหลด/จัดการ FFmpeg worker แบบ local
   imageForge.ts          Canvas pipeline กลาง (resize/convert/ล้าง EXIF)
   inputLimits.ts         นโยบายขนาดไฟล์และขีดจำกัด Canvas กลาง
-  limits.ts              ขีดจำกัดจำนวนไฟล์ต่อรอบและตัวช่วยแบ่ง batch
+  limits.ts              ขีดจำกัดจำนวนไฟล์ต่อรอบ/ผลลัพธ์ split และตัวช่วยแบ่ง batch
+  previewUrls.ts         คืนหน่วยความจำ blob preview URL
   assetManifest.ts       อ่าน path แฮชของ FFmpeg/PDF.js จาก asset-manifest.json
   pdfRanges.ts           parse/format ช่วงหน้า PDF
   turboTranscode.ts      WebCodecs transcoding
@@ -129,6 +170,7 @@ lib/
 scripts/copy-ffmpeg-core.mjs  คัดลอก/แฮชเอนจิน + worker + data + legal assets และเขียน manifest
 legal/                   ข้อความสัญญาอนุญาต FFmpeg และฟอนต์
 public/                  assets ที่ generate ตอน install/build (ไม่ track ใน git)
+.env.example             ตัวอย่างตัวแปรสภาพแวดล้อม (ไม่บังคับ)
 next.config.mjs          CSP, security headers, cache headers
 .github/workflows/ci.yml CI: lint, typecheck, test, build, audit
 ```
@@ -148,14 +190,36 @@ Workflow ใน `.github/workflows/ci.yml` จะรันชุดคำสั�
 ## การ deploy
 
 - ควร host บนแพลตฟอร์มที่รัน Next.js server ได้ (เช่น Vercel หรือ Node server) เพื่อให้ `headers()` ใน `next.config.mjs` ทำงานและส่ง CSP/security headers ครบ
-- หากใช้ static export (`output: 'export'`) headers ใน `next.config.mjs` จะไม่ถูกใช้ ต้องตั้งค่า headers ที่ CDN/hosting เอง
-- ต้องให้ `prebuild` (หรือ `npm run postinstall`) ทำงานก่อน build เพื่อให้มีไฟล์ `/ffmpeg/<hash>`, `/pdfjs/<hash>`, `/legal` และ `/asset-manifest.json`
+- ต้องให้ `prebuild` (หรือ `npm run postinstall`) ทำงานก่อน build เพื่อให้มีไฟล์ `/ffmpeg/<hash>`, `/pdfjs/<hash>`, `/legal` และ `/asset-manifest.json`; หากแพลตฟอร์มปิด lifecycle scripts ให้เพิ่มขั้นตอน `node scripts/copy-ffmpeg-core.mjs` ก่อน `next build` และรวมไฟล์ `public/` ที่ generate แล้วไว้ใน deployment output
+- ตั้ง `NEXT_PUBLIC_SITE_URL` เป็นโดเมนจริงตอน build (ถ้าไม่ใช่ `https://pixelforgeth.com`) เพื่อให้ `metadataBase`, Open Graph URL, `sitemap.xml` และ `robots.txt` ชี้ไปโดเมนที่ถูกต้อง
+- หากใช้ static export (`output: 'export'`) headers ใน `next.config.mjs` จะไม่ถูกใช้ ต้องตั้งค่า CSP/security headers และ cache headers ของ `/ffmpeg/<hash>/*`, `/pdfjs/<hash>/*`, `/asset-manifest.json` ที่ CDN/โฮสติ้งเอง
+- รัน `npm run build` แล้ว `npm run start` สำหรับ Node server มาตรฐาน
 
 ## ลิขสิทธิ์และสัญญาอนุญาต
 
 - โค้ดของโปรเจกต์นี้เผยแพร่ภายใต้ [MIT License](LICENSE)
 - `@ffmpeg/core` เผยแพร่ภายใต้ GPL-2.0-or-later โดยมีข้อความสัญญาอนุญาตและข้อเสนอซอร์สโค้ดแนบไปกับไฟล์เอนจินที่ให้บริการ และคัดลอกเอกสารที่มี stable path ไว้ที่ `/legal/FFmpeg-GPL-2.0.txt`, `/legal/FFmpeg-SOURCE-OFFER.txt`
-- ซอฟต์แวร์บุคคลที่สามและฟอนต์อื่น ๆ ดูรายละเอียดได้ที่ [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) และหน้า `/legal`
+- ซอฟต์แวร์บุคคลที่สามและฟอนต์อื่น ๆ ดูรายละเอียดได้ที่ [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), หน้า `/licenses` และหน้า `/legal`
+- โปรดตรวจสอบข้อผูกพันตาม GPL และสัญญาอนุญาตอื่น ๆ ก่อนนำเว็บไซต์ไปเผยแพร่หรือดัดแปลงต่อ
+
+## การแก้ปัญหา (Troubleshooting)
+
+### เอนจิน FFmpeg / PDF.js หายไป (missing engine assets)
+
+อาการ: เครื่องมือวิดีโอหรือ PDF compress ขึ้นข้อผิดพลาดเรื่องโหลดเอนจิน, Network แสดง 404 ที่ `/asset-manifest.json`, `/ffmpeg/<hash>/...` หรือ `/pdfjs/<hash>/...`
+
+สาเหตุ: โฟลเดอร์ `public/ffmpeg/`, `public/pdfjs/`, `public/legal/` และ `public/asset-manifest.json` ถูก ignore ใน git และสร้างโดย `scripts/copy-ffmpeg-core.mjs`; หาก `postinstall`/`prebuild` ไม่ได้รัน (เช่น `npm ci --ignore-scripts` หรือคัดลอกเฉพาะ source โดยไม่มี `node_modules`) ไฟล์เหล่านี้จะไม่มี
+
+วิธีแก้:
+
+1. รัน `npm ci` โดยไม่ข้าม scripts หรือรัน `npm run postinstall`
+2. ตรวจว่ามี `node_modules/@ffmpeg/core/dist/esm/ffmpeg-core.wasm` และ `node_modules/pdfjs-dist/build/pdf.worker.min.mjs`
+3. รัน `node scripts/copy-ffmpeg-core.mjs` แล้วตรวจว่า `public/asset-manifest.json` ถูกสร้างและชี้ไปโฟลเดอร์แฮชที่มีไฟล์จริง
+4. ลบ `.next/` แล้วรัน `npm run build` ใหม่
+
+### build ล้มเหลวที่ next/font/google
+
+ต้องมีเครือข่ายเพื่อดาวน์โหลดฟอนต์ในขั้นตอน compile/build ครั้งแรก (หรือมี font cache ของ Next อยู่แล้ว) หาก build แบบ offline ให้รัน build ในสภาพแวดล้อมที่มีอินเทอร์เน็ตหรือเตรียม cache ฟอนต์ไว้ก่อน; หลัง build แล้วผู้ใช้ปลายทางไม่ต้องเชื่อมต่อ Google Fonts
 
 ## รายงานช่องโหว่
 
