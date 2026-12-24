@@ -204,6 +204,7 @@ export function ImageResizeWorkspace() {
         accept="image/*"
         acceptLabel={`JPG, PNG, WebP (สูงสุด ${MAX_IMAGE_LABEL}/ไฟล์ • ${maxBatchFilesLabel('image')})`}
         files={files}
+        disabled={isCrafting}
         onFilesSelected={handleFilesSelected}
         onRemoveFile={(idx) => {
           if (idx === 0) setFirstSize(null);

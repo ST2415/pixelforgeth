@@ -197,6 +197,7 @@ export function PdfSplitWorkspace() {
         acceptLabel={`PDF (สูงสุด ${MAX_PDF_LABEL}, ทีละ 1 ไฟล์)`}
         multiple={false}
         files={file ? [file] : []}
+        disabled={isCrafting}
         onFilesSelected={handleFilesSelected}
         onRemoveFile={() => {
           readIdRef.current += 1;

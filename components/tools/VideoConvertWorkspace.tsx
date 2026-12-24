@@ -255,6 +255,7 @@ export function VideoConvertWorkspace() {
         accept="video/*,.mkv,.avi"
         acceptLabel={`MP4, WebM, MOV (สูงสุด ${MAX_VIDEO_LABEL}/ไฟล์ • ${maxBatchFilesLabel('video')})`}
         files={files}
+        disabled={isCrafting}
         onFilesSelected={handleFilesSelected}
         onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
         onClearAll={() => {

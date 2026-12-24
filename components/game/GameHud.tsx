@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useGame } from '@/components/context/GameContext';
+import { MAX_LEVEL } from '@/lib/gameLogic';
 
 const SEGMENTS = 10;
 
@@ -24,6 +25,7 @@ export function GameHud() {
 
   const filled = Math.floor((level.pct / 100) * SEGMENTS);
   const hasPartial = filled < SEGMENTS && level.pct / 10 > filled;
+  const isMaxLevel = level.level >= MAX_LEVEL;
 
   return (
     <div
@@ -39,7 +41,7 @@ export function GameHud() {
         <div className="flex items-center justify-between gap-3">
           <span className="font-pixel text-[8px] text-[#7ee4e3]">XP</span>
           <span className="font-pixel text-[8px] text-[#a7b1c1]">
-            {level.intoLevel}/{level.needed}
+            {isMaxLevel ? 'MAX' : `${level.intoLevel}/${level.needed}`}
           </span>
         </div>
         <div

@@ -110,6 +110,7 @@ export function ImageConvertWorkspace() {
         accept="image/*"
         acceptLabel={`JPG, PNG, WebP, GIF, BMP (สูงสุด ${MAX_IMAGE_LABEL}/ไฟล์ • ${maxBatchFilesLabel('image')})`}
         files={files}
+        disabled={isCrafting}
         onFilesSelected={handleFilesSelected}
         onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
         onClearAll={() => {

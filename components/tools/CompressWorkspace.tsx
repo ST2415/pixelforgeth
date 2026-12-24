@@ -137,6 +137,7 @@ export function CompressWorkspace() {
         accept="image/jpeg,image/png,image/webp"
         acceptLabel={`JPG, PNG, WebP (สูงสุด ${MAX_IMAGE_LABEL}/ไฟล์ • ${maxBatchFilesLabel('image')})`}
         files={files}
+        disabled={isCrafting}
         onFilesSelected={handleFilesSelected}
         onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
         onClearAll={() => {

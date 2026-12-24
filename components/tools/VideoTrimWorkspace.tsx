@@ -293,6 +293,7 @@ export function VideoTrimWorkspace() {
         acceptLabel={`MP4, WebM, MOV (สูงสุด ${MAX_VIDEO_LABEL}/ไฟล์ • ทีละ 1 ไฟล์)`}
         multiple={false}
         files={files}
+        disabled={isCrafting}
         onFilesSelected={handleFilesSelected}
         onRemoveFile={() => setFiles([])}
         onClearAll={() => {

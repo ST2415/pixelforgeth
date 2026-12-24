@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { PixelAnvilIcon } from './PixelAnvilIcon';
 import { formatBytes } from '@/lib/formatBytes';
 import { useSound } from '@/components/context/SoundContext';
@@ -9,6 +9,7 @@ interface PixelDropzoneProps {
   accept: string;
   acceptLabel: string;
   multiple?: boolean;
+  disabled?: boolean;
   files: File[];
   onFilesSelected: (newFiles: File[]) => void;
   onRemoveFile?: (index: number) => void;
@@ -20,6 +21,7 @@ export function PixelDropzone({
   accept,
   acceptLabel,
   multiple = true,
+  disabled = false,
   files,
   onFilesSelected,
   onRemoveFile,
@@ -28,6 +30,8 @@ export function PixelDropzone({
 }: PixelDropzoneProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const hitTimerRef = useRef<number | null>(null);
+  const helpId = useId();
+  const supportedId = useId();
   const [isDragging, setIsDragging] = useState(false);
   const [isHit, setIsHit] = useState(false);
   const { playClick, playHammer } = useSound();
@@ -40,11 +44,16 @@ export function PixelDropzone({
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
+    if (disabled) {
+      setIsDragging(false);
+      return;
+    }
     setIsDragging(true);
   };
 
   const handleDragLeave = (e: React.DragEvent) => {
     e.preventDefault();
+    if (disabled) return;
     setIsDragging(false);
   };
 
@@ -60,6 +69,7 @@ export function PixelDropzone({
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
+    if (disabled) return;
     const dropped = Array.from(e.dataTransfer.files);
     if (dropped.length > 0) {
       playHammer();
@@ -69,6 +79,10 @@ export function PixelDropzone({
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (disabled) {
+      e.target.value = '';
+      return;
+    }
     if (e.target.files && e.target.files.length > 0) {
       playHammer();
       triggerHit();
@@ -77,16 +91,23 @@ export function PixelDropzone({
     }
   };
 
+  const showDragging = isDragging && !disabled;
+
   return (
     <div className="space-y-4">
       <div
         role="button"
-        tabIndex={0}
+        tabIndex={disabled ? -1 : 0}
+        aria-disabled={disabled}
+        aria-label={`เลือกไฟล์ (${acceptLabel})`}
+        aria-describedby={`${helpId} ${supportedId}`}
         onClick={() => {
+          if (disabled) return;
           playClick();
           inputRef.current?.click();
         }}
         onKeyDown={(e) => {
+          if (disabled) return;
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             playClick();
@@ -97,33 +118,37 @@ export function PixelDropzone({
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         style={{ '--accent': accentColor } as React.CSSProperties}
-        className={`rpg-window pf-dropzone p-6 sm:p-10 text-center cursor-pointer select-none ${
-          isDragging ? 'is-dragging' : ''
-        } ${isHit ? 'is-hit' : ''}`}
+        className={`rpg-window pf-dropzone p-6 sm:p-10 text-center select-none ${
+          disabled ? 'is-disabled opacity-50 cursor-not-allowed' : 'cursor-pointer'
+        } ${showDragging ? 'is-dragging' : ''} ${isHit ? 'is-hit' : ''}`}
       >
         <input
           ref={inputRef}
           type="file"
           accept={accept}
           multiple={multiple}
+          disabled={disabled}
           onChange={handleInputChange}
           className="hidden"
         />
 
         <div className="flex justify-center mb-4">
           <div className="p-3 bg-[#1d1f29] border-2 border-[#36384a]">
-            <PixelAnvilIcon size={isDragging ? 72 : 56} animated />
+            <PixelAnvilIcon size={showDragging ? 72 : 56} animated />
           </div>
         </div>
 
         <h2 className="text-lg sm:text-xl font-bold text-white mb-2">
-          {isDragging ? '⚒️ ปล่อยเลย! เตาหลอมพร้อมแล้ว' : '🔥 โยนวัตถุดิบ (ไฟล์) ลงในเตาหลอม'}
+          {showDragging ? '⚒️ ปล่อยเลย! เตาหลอมพร้อมแล้ว' : '🔥 โยนวัตถุดิบ (ไฟล์) ลงในเตาหลอม'}
         </h2>
-        <p className="text-xs sm:text-sm text-[#a7b1c1] mb-4">
+        <p id={helpId} className="text-xs sm:text-sm text-[#a7b1c1] mb-4">
           ลากไฟล์มาวางในกล่องนี้ หรือ <span className="text-[#ffd780] underline">คลิกเพื่อเปิดกระเป๋าเลือกไฟล์</span>
         </p>
 
-        <div className="inline-flex flex-wrap items-center justify-center gap-2 bg-[#1d1f29] px-3 py-1.5 border-2 border-[#36384a]">
+        <div
+          id={supportedId}
+          className="inline-flex flex-wrap items-center justify-center gap-2 bg-[#1d1f29] px-3 py-1.5 border-2 border-[#36384a]"
+        >
           <span className="font-pixel text-[9px] text-[#7ee4e3]">SUPPORTED: {acceptLabel}</span>
           <span className="text-[#36384a]">|</span>
           <span className="text-xs text-[#99ff88]">🔒 ประมวลผลในเบราว์เซอร์ 100%</span>
@@ -140,11 +165,13 @@ export function PixelDropzone({
             {onClearAll && (
               <button
                 type="button"
+                disabled={disabled}
                 onClick={() => {
+                  if (disabled) return;
                   playClick();
                   onClearAll();
                 }}
-                className="text-xs text-[#a7b1c1] hover:text-white underline"
+                className="text-xs text-[#a7b1c1] hover:text-white underline disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 ล้างวัตถุดิบทั้งหมด
               </button>
@@ -168,12 +195,14 @@ export function PixelDropzone({
                   {onRemoveFile && (
                     <button
                       type="button"
+                      disabled={disabled}
                       onClick={() => {
+                        if (disabled) return;
                         playClick();
                         onRemoveFile(idx);
                       }}
-                      className="px-2 py-0.5 bg-[#272937] border border-[#36384a] text-[#a7b1c1] hover:text-white hover:border-[#ffd780] text-xs"
-                      aria-label={`Remove ${file.name}`}
+                      className="px-2 py-0.5 bg-[#272937] border border-[#36384a] text-[#a7b1c1] hover:text-white hover:border-[#ffd780] disabled:opacity-40 disabled:cursor-not-allowed text-xs"
+                      aria-label={`ลบไฟล์ ${file.name}`}
                     >
                       ✕
                     </button>

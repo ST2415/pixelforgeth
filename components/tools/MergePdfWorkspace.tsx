@@ -99,6 +99,7 @@ export function MergePdfWorkspace() {
         accept="application/pdf,.pdf"
         acceptLabel={`PDF (สูงสุด ${MAX_PDF_LABEL}/ไฟล์ • ${maxBatchFilesLabel('pdf')}, เลือกอย่างน้อย 2 ไฟล์)`}
         files={files}
+        disabled={isCrafting}
         onFilesSelected={handleFilesSelected}
         onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
         onClearAll={() => {

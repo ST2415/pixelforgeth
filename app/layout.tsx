@@ -47,45 +47,50 @@ export default function RootLayout({
       className={`${pressStart2P.variable} ${ibmPlexSansThai.variable} ${prompt.variable}`}
     >
       <body className="min-h-screen flex flex-col selection:bg-[#ffd780] selection:text-[#1d1f29]">
+        <a href="#main" className="pf-skip-link">
+          ข้ามไปยังเนื้อหาหลัก
+        </a>
         <SoundProvider>
           <GameProvider>
-          <PixelAmbient />
-          <RpgHeader />
-          <div className="relative z-[1] flex-1 flex flex-col lg:flex-row max-w-[1440px] w-full mx-auto">
-            <SkillSidebar />
-            <main className="flex-1 p-4 sm:p-6 lg:p-8 min-w-0">{children}</main>
-          </div>
-          <footer className="bg-[#222431] border-t-4 border-[#36384a] mt-12 relative z-[1]">
-            <div className="h-1.5 w-full grid grid-cols-4">
-              <div className="bg-[#ffd780]" />
-              <div className="bg-[#42a5f5]" />
-              <div className="bg-[#7ee4e3]" />
-              <div className="bg-[#99ff88]" />
+            <PixelAmbient />
+            <RpgHeader />
+            <div className="relative z-[1] flex-1 flex flex-col lg:flex-row max-w-[1440px] w-full mx-auto">
+              <SkillSidebar />
+              <main id="main" tabIndex={-1} className="flex-1 p-4 sm:p-6 lg:p-8 min-w-0">
+                {children}
+              </main>
             </div>
-            <div className="max-w-[1440px] mx-auto py-4 px-6 flex flex-col gap-3 text-xs sm:text-sm text-[#a7b1c1]">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-pixel text-[10px] text-[#ffd780]">PIXELFORGETH.COM</span>
-                  <span>© 2026 — 16-Bit Client-Side File Forge</span>
+            <footer className="bg-[#222431] border-t-4 border-[#36384a] mt-12 relative z-[1]">
+              <div className="h-1.5 w-full grid grid-cols-4">
+                <div className="bg-[#ffd780]" />
+                <div className="bg-[#42a5f5]" />
+                <div className="bg-[#7ee4e3]" />
+                <div className="bg-[#99ff88]" />
+              </div>
+              <div className="max-w-[1440px] mx-auto py-4 px-6 flex flex-col gap-3 text-xs sm:text-sm text-[#a7b1c1]">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-pixel text-[10px] text-[#ffd780]">PIXELFORGETH.COM</span>
+                    <span>© 2026 — 16-Bit Client-Side File Forge</span>
+                  </div>
+                  <nav aria-label="นโยบายและกฎหมาย" className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <Link href="/privacy" className="hover:text-white hover:underline">
+                      ความเป็นส่วนตัว
+                    </Link>
+                    <Link href="/terms" className="hover:text-white hover:underline">
+                      ข้อกำหนดการใช้งาน
+                    </Link>
+                    <Link href="/legal" className="hover:text-white hover:underline">
+                      ลิขสิทธิ์และสัญญาอนุญาต
+                    </Link>
+                  </nav>
                 </div>
-                <nav aria-label="นโยบายและกฎหมาย" className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                  <Link href="/privacy" className="hover:text-white hover:underline">
-                    ความเป็นส่วนตัว
-                  </Link>
-                  <Link href="/terms" className="hover:text-white hover:underline">
-                    ข้อกำหนดการใช้งาน
-                  </Link>
-                  <Link href="/legal" className="hover:text-white hover:underline">
-                    ลิขสิทธิ์และสัญญาอนุญาต
-                  </Link>
-                </nav>
+                <div className="flex items-center gap-2 text-[#99ff88]">
+                  <span>🛡️ ไฟล์ทั้งหมดประมวลผลในเบราว์เซอร์ของคุณ 100% ไม่มีการส่งขึ้นเซิร์ฟเวอร์</span>
+                </div>
               </div>
-              <div className="flex items-center gap-2 text-[#99ff88]">
-                <span>🛡️ ไฟล์ทั้งหมดประมวลผลในเบราว์เซอร์ของคุณ 100% ไม่มีการส่งขึ้นเซิร์ฟเวอร์</span>
-              </div>
-            </div>
-          </footer>
-          <GameOverlays />
+            </footer>
+            <GameOverlays />
           </GameProvider>
         </SoundProvider>
       </body>

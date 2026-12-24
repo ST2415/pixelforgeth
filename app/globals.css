@@ -47,6 +47,25 @@ a {
   letter-spacing: 0.04em;
 }
 
+/* ---------------- SKIP LINK ---------------- */
+.pf-skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 100;
+  padding: 10px 14px;
+  background-color: var(--accent-gold);
+  color: var(--bg-main);
+  border: 3px solid var(--border-dark);
+  box-shadow: 4px 4px 0 var(--border-dark);
+  font-weight: 700;
+  transform: translateY(-200%);
+}
+
+.pf-skip-link:focus {
+  transform: translateY(0);
+}
+
 /* ---------------- SHELL LAYOUT ---------------- */
 .pf-shell {
   min-height: 100vh;
