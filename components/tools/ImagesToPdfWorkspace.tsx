@@ -12,6 +12,7 @@ import { useSound } from '@/components/context/SoundContext';
 import { forgeImage, sameFormatMime, type OutputMime } from '@/lib/imageForge';
 import { MAX_CANVAS_PIXELS_LABEL, MAX_IMAGE_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
 import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
+import { useUnmountRef } from '@/components/tools/useUnmountRef';
 
 export function ImagesToPdfWorkspace() {
   const [files, setFiles] = useState<File[]>([]);
@@ -23,6 +24,7 @@ export function ImagesToPdfWorkspace() {
   const [inputErrors, setInputErrors] = useState<string[]>([]);
 
   const { playHammer, playLevelUp } = useSound();
+  const unmountedRef = useUnmountRef();
 
   const handleFilesSelected = (incoming: File[]) => {
     const images = incoming.filter((f) => f.type.startsWith('image/'));
@@ -54,6 +56,7 @@ export function ImagesToPdfWorkspace() {
       const failed: string[] = [];
 
       for (let i = 0; i < files.length; i++) {
+        if (unmountedRef.current) return;
         const file = files[i];
         try {
           // PDF embeds JPEG/PNG only: keep PNG for transparency, and re-encode WebP as JPEG.
@@ -61,12 +64,15 @@ export function ImagesToPdfWorkspace() {
           const mime: OutputMime = sourceMime === 'image/webp' ? 'image/jpeg' : sourceMime;
           // Drawing on a fresh canvas strips EXIF/GPS and all other metadata before embedding.
           const forged = await forgeImage(file, { mime, quality: 0.92 });
+          if (unmountedRef.current) return;
           const bytes = new Uint8Array(await forged.blob.arrayBuffer());
+          if (unmountedRef.current) return;
           // Use the actual produced type (and dimensions) instead of trusting the input name/type.
           const embedded =
             forged.blob.type === 'image/png'
               ? await pdfDoc.embedPng(bytes)
               : await pdfDoc.embedJpg(bytes);
+          if (unmountedRef.current) return;
 
           const page = pdfDoc.addPage([embedded.width, embedded.height]);
           page.drawImage(embedded, {
@@ -79,11 +85,14 @@ export function ImagesToPdfWorkspace() {
           totalInputBytes += file.size;
           playHammer();
         } catch (err) {
+          if (unmountedRef.current) return;
           console.error(err);
           failed.push(`${file.name}: ${err instanceof Error ? err.message : 'อ่านรูปภาพไม่ได้'}`);
         }
         setProgress(Math.round(((i + 1) / files.length) * 90));
       }
+
+      if (unmountedRef.current) return;
 
       if (pdfDoc.getPageCount() === 0) {
         setErrorMsg(
@@ -96,6 +105,7 @@ export function ImagesToPdfWorkspace() {
       }
 
       const pdfBytes = await pdfDoc.save({ useObjectStreams: true });
+      if (unmountedRef.current) return;
       const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
       const cleanName = (outputName.trim() || 'images_forged').replace(/\.pdf$/i, '') + '.pdf';
 
@@ -114,6 +124,7 @@ export function ImagesToPdfWorkspace() {
       setIsCrafting(false);
       playLevelUp();
     } catch (err) {
+      if (unmountedRef.current) return;
       console.error(err);
       setErrorMsg(err instanceof Error ? err.message : 'สร้างไฟล์ PDF ไม่สำเร็จ');
       setIsCrafting(false);
@@ -165,6 +176,7 @@ export function ImagesToPdfWorkspace() {
             id="img2pdf-name"
             type="text"
             value={outputName}
+            disabled={isCrafting}
             onChange={(e) => setOutputName(e.target.value)}
             placeholder="images_forged.pdf"
             className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none"

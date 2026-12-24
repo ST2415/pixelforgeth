@@ -16,9 +16,16 @@ import {
   exceedsInputLimit,
   inputTooLargeMessage,
 } from '@/lib/inputLimits';
-import { singleFileNotice } from '@/lib/limits';
+import { MAX_PDF_SPLIT_OUTPUT_FILES, singleFileNotice } from '@/lib/limits';
+import { useUnmountRef } from '@/components/tools/useUnmountRef';
 
 type SplitMode = 'each' | 'range' | 'chunk';
+
+function tooManyOutputFiles(count: number): { error: string } {
+  return {
+    error: `แยกได้สูงสุด ${MAX_PDF_SPLIT_OUTPUT_FILES} ไฟล์ต่อครั้ง (การตั้งค่านี้จะได้ ${count} ไฟล์) ลองใช้โหมด "แบ่งทุก N หน้า" หรือระบุช่วงหน้าให้น้อยลง`,
+  };
+}
 
 const MODES: { key: SplitMode; label: string; hint: string }[] = [
   { key: 'each', label: 'แยกทุกหน้า', hint: 'หนึ่งหน้าเป็นหนึ่งไฟล์ PDF' },
@@ -38,6 +45,7 @@ export function PdfSplitWorkspace() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
   const readIdRef = useRef(0);
+  const unmountedRef = useUnmountRef();
 
   const { playClick, playHammer, playLevelUp } = useSound();
 
@@ -92,6 +100,7 @@ export function PdfSplitWorkspace() {
     const base = (file?.name ?? 'document').replace(/\.pdf$/i, '');
 
     if (mode === 'each') {
+      if (pageCount > MAX_PDF_SPLIT_OUTPUT_FILES) return tooManyOutputFiles(pageCount);
       const groups = Array.from({ length: pageCount }, (_, i) => [i + 1]);
       return { groups, names: groups.map((g) => `${base}_p${g[0]}.pdf`) };
     }
@@ -100,6 +109,8 @@ export function PdfSplitWorkspace() {
       if (!Number.isInteger(chunkSize) || chunkSize < 1) {
         return { error: 'จำนวนหน้าต่อไฟล์ต้องเป็นจำนวนเต็มตั้งแต่ 1 ขึ้นไป' };
       }
+      const groupCount = Math.ceil(pageCount / chunkSize);
+      if (groupCount > MAX_PDF_SPLIT_OUTPUT_FILES) return tooManyOutputFiles(groupCount);
       const groups: number[][] = [];
       for (let start = 1; start <= pageCount; start += chunkSize) {
         const end = Math.min(pageCount, start + chunkSize - 1);
@@ -115,6 +126,9 @@ export function PdfSplitWorkspace() {
     if (parsed.error) return { error: parsed.error };
 
     if (separateRanges) {
+      if (parsed.ranges.length > MAX_PDF_SPLIT_OUTPUT_FILES) {
+        return tooManyOutputFiles(parsed.ranges.length);
+      }
       return {
         groups: parsed.ranges,
         names: parsed.ranges.map((g) => `${base}_p${rangeLabel(g)}.pdf`),
@@ -141,9 +155,11 @@ export function PdfSplitWorkspace() {
 
     try {
       const source = await PDFDocument.load(await file.arrayBuffer());
+      if (unmountedRef.current) return;
       const results: ForgedLootItem[] = [];
 
       for (let i = 0; i < plan.groups.length; i++) {
+        if (unmountedRef.current) return;
         const pages = plan.groups[i];
         const out = await PDFDocument.create();
         const copied = await out.copyPages(
@@ -153,6 +169,7 @@ export function PdfSplitWorkspace() {
         copied.forEach((page) => out.addPage(page));
 
         const bytes = await out.save({ useObjectStreams: true });
+        if (unmountedRef.current) return;
         const blob = new Blob([new Uint8Array(bytes)], { type: 'application/pdf' });
 
         results.push({
@@ -171,9 +188,11 @@ export function PdfSplitWorkspace() {
         await new Promise((r) => setTimeout(r, 0));
       }
 
+      if (unmountedRef.current) return;
       setLootItems(results);
       playLevelUp();
     } catch (err) {
+      if (unmountedRef.current) return;
       console.error(err);
       setErrorMsg(
         isEncryptedPdfError(err)
@@ -181,7 +200,7 @@ export function PdfSplitWorkspace() {
           : 'แยกหน้า PDF ไม่สำเร็จ ไฟล์อาจเสียหายหรือมีโครงสร้างที่ไม่รองรับ'
       );
     } finally {
-      setIsCrafting(false);
+      if (!unmountedRef.current) setIsCrafting(false);
     }
   };
 
@@ -235,6 +254,7 @@ export function PdfSplitWorkspace() {
               <button
                 key={m.key}
                 type="button"
+                disabled={isCrafting}
                 aria-pressed={mode === m.key}
                 onClick={() => {
                   playClick();
@@ -259,6 +279,7 @@ export function PdfSplitWorkspace() {
                   id="page-range"
                   type="text"
                   value={rangeText}
+                  disabled={isCrafting}
                   onChange={(e) => setRangeText(e.target.value)}
                   placeholder="1-3, 5, 8-10"
                   className={numberInput}
@@ -268,6 +289,7 @@ export function PdfSplitWorkspace() {
                 <input
                   type="checkbox"
                   checked={separateRanges}
+                  disabled={isCrafting}
                   onChange={(e) => setSeparateRanges(e.target.checked)}
                   className="w-4 h-4 accent-[#ffd780]"
                 />
@@ -285,6 +307,7 @@ export function PdfSplitWorkspace() {
                 id="chunk-size"
                 type="number"
                 min={1}
+                disabled={isCrafting}
                 value={chunkSize}
                 onChange={(e) => setChunkSize(Math.floor(Number(e.target.value)))}
                 className={numberInput}

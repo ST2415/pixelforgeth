@@ -18,6 +18,7 @@ import {
 } from '@/lib/inputLimits';
 import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
 import { ENCRYPTED_PDF_MESSAGE, isEncryptedPdfError } from '@/lib/pdfErrors';
+import { useUnmountRef } from '@/components/tools/useUnmountRef';
 
 type PdfCompressMode = 'rasterize' | 'structure';
 
@@ -108,7 +109,8 @@ async function compressPdfByRasterizing(
   file: File,
   qualityPercent: number,
   scale: number,
-  onStepProgress?: (ratio: number) => void
+  onStepProgress?: (ratio: number) => void,
+  isCancelled?: () => boolean
 ): Promise<ForgedLootItem> {
   // โหลด pdfjs-dist เฉพาะฝั่ง Client
   const pdfjsLib = await import('pdfjs-dist');
@@ -137,6 +139,7 @@ async function compressPdfByRasterizing(
     const jpegQuality = Math.max(0.1, Math.min(1, qualityPercent / 100));
 
     for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+      if (isCancelled?.()) throw new Error('Cancelled');
       const page = await srcPdf.getPage(pageNum);
       const viewport = page.getViewport({ scale });
       const canvasWidth = Math.max(1, Math.floor(viewport.width));
@@ -250,6 +253,7 @@ export function PdfCompressWorkspace() {
   const [encryptedNames, setEncryptedNames] = useState<string[]>([]);
   const [engineFailed, setEngineFailed] = useState<boolean>(false);
   const [inputErrors, setInputErrors] = useState<string[]>([]);
+  const unmountedRef = useUnmountRef();
 
   const { playClick, playHammer, playLevelUp } = useSound();
 
@@ -286,19 +290,31 @@ export function PdfCompressWorkspace() {
     let engineProblem = false;
 
     for (let i = 0; i < files.length; i++) {
+      if (unmountedRef.current) return;
       const file = files[i];
       try {
         const forged =
           mode === 'structure'
             ? await compressPdfStructureOnly(file)
-            : await compressPdfByRasterizing(file, quality, scale, (fileRatio) => {
-                const overall = ((i + fileRatio) / files.length) * 100;
-                setProgress(Math.round(overall));
-              });
+            : await compressPdfByRasterizing(
+                file,
+                quality,
+                scale,
+                (fileRatio) => {
+                  if (unmountedRef.current) return;
+                  const overall = ((i + fileRatio) / files.length) * 100;
+                  setProgress(Math.round(overall));
+                },
+                () => unmountedRef.current
+              );
+        if (unmountedRef.current) return;
 
-        results.push(await keepSmallest(file, forged));
+        const best = await keepSmallest(file, forged);
+        if (unmountedRef.current) return;
+        results.push(best);
         playHammer();
       } catch (err) {
+        if (unmountedRef.current) return;
         console.error(err);
         if (err instanceof Error && /worker|dynamically imported module/i.test(err.message)) {
           engineProblem = true;
@@ -311,9 +327,11 @@ export function PdfCompressWorkspace() {
           failed.push(file.name);
         }
       }
+      if (unmountedRef.current) return;
       setProgress(Math.round(((i + 1) / files.length) * 100));
     }
 
+    if (unmountedRef.current) return;
     setFailedNames(failed);
     setEncryptedNames(encrypted);
     setEngineFailed(engineProblem);
@@ -387,6 +405,7 @@ export function PdfCompressWorkspace() {
             <select
               id="pdf-mode"
               value={mode}
+              disabled={isCrafting}
               onChange={(e) => {
                 playClick();
                 setMode(e.target.value as PdfCompressMode);
@@ -411,7 +430,7 @@ export function PdfCompressWorkspace() {
               min={20}
               max={95}
               step={5}
-              disabled={mode === 'structure'}
+              disabled={mode === 'structure' || isCrafting}
               value={quality}
               onChange={(e) => setQuality(Number(e.target.value))}
               className="w-full pixel-slider disabled:opacity-40"
@@ -424,7 +443,7 @@ export function PdfCompressWorkspace() {
             </label>
             <select
               id="pdf-scale"
-              disabled={mode === 'structure'}
+              disabled={mode === 'structure' || isCrafting}
               value={scale}
               onChange={(e) => {
                 playClick();

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_ASSET_MANIFEST, sanitizeAssetBase } from '@/lib/assetManifest';
 import {
   MAX_BATCH_FILES,
+  MAX_PDF_SPLIT_OUTPUT_FILES,
   maxBatchFilesLabel,
   partitionByBatchLimit,
   singleFileNotice,
@@ -33,6 +34,7 @@ describe('batch limits', () => {
   it('provides Thai UI labels and single-file notices', () => {
     expect(maxBatchFilesLabel('video')).toContain('50');
     expect(singleFileNotice()).toContain('1 ไฟล์');
+    expect(MAX_PDF_SPLIT_OUTPUT_FILES).toBeGreaterThan(0);
   });
 });
 

@@ -7,6 +7,9 @@ export const MAX_BATCH_FILES: Record<InputKind, number> = {
   video: 50,
 };
 
+/** Splitting one PDF into thousands of blobs at once can exhaust browser memory. */
+export const MAX_PDF_SPLIT_OUTPUT_FILES = 200;
+
 export function maxBatchFilesLabel(kind: InputKind): string {
   return `${MAX_BATCH_FILES[kind]} ไฟล์/รอบ`;
 }

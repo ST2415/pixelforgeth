@@ -95,7 +95,11 @@ export function VideoTrimWorkspace() {
     const file = files[0];
     if (!file || isCrafting) return;
 
-    if (endSec <= startSec) {
+    if (!Number.isFinite(startSec) || startSec < 0) {
+      setErrorMsg('วินาทีเริ่มต้นต้องเป็นตัวเลขตั้งแต่ 0 วินาทีขึ้นไป');
+      return;
+    }
+    if (!Number.isFinite(endSec) || endSec <= startSec) {
       setErrorMsg('วินาทีสิ้นสุดต้องมากกว่าวินาทีเริ่มต้นครับ');
       return;
     }
@@ -317,8 +321,12 @@ export function VideoTrimWorkspace() {
               type="number"
               min={0}
               step={0.5}
+              disabled={isCrafting}
               value={startSec}
-              onChange={(e) => setStartSec(Math.max(0, Number(e.target.value)))}
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                setStartSec(Number.isFinite(next) && next >= 0 ? next : 0);
+              }}
               className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none"
             />
           </div>
@@ -332,8 +340,12 @@ export function VideoTrimWorkspace() {
               type="number"
               min={0.5}
               step={0.5}
+              disabled={isCrafting}
               value={endSec}
-              onChange={(e) => setEndSec(Math.max(0, Number(e.target.value)))}
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                setEndSec(Number.isFinite(next) && next >= 0 ? next : 0);
+              }}
               className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none"
             />
           </div>
@@ -344,6 +356,7 @@ export function VideoTrimWorkspace() {
             <input
               type="checkbox"
               checked={fastMode}
+              disabled={isCrafting}
               onChange={(e) => setFastMode(e.target.checked)}
               className="w-4 h-4 mt-0.5 accent-[#ffd780]"
             />

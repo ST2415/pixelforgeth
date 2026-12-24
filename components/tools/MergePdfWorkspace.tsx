@@ -12,6 +12,7 @@ import { useSound } from '@/components/context/SoundContext';
 import { MAX_PDF_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
 import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
 import { ENCRYPTED_PDF_MESSAGE, isEncryptedPdfError } from '@/lib/pdfErrors';
+import { useUnmountRef } from '@/components/tools/useUnmountRef';
 
 export function MergePdfWorkspace() {
   const [files, setFiles] = useState<File[]>([]);
@@ -22,6 +23,7 @@ export function MergePdfWorkspace() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const { playHammer, playLevelUp } = useSound();
+  const unmountedRef = useUnmountRef();
 
   const handleFilesSelected = (incoming: File[]) => {
     const pdfs = incoming.filter(
@@ -51,36 +53,66 @@ export function MergePdfWorkspace() {
     try {
       const mergedPdf = await PDFDocument.create();
       let totalInputBytes = 0;
+      let mergedFiles = 0;
+      const skipped: string[] = [];
 
       for (let i = 0; i < files.length; i++) {
+        if (unmountedRef.current) return;
         const file = files[i];
-        totalInputBytes += file.size;
-
-        const arrayBuffer = await file.arrayBuffer();
-        const srcPdf = await PDFDocument.load(arrayBuffer);
-        const copiedPages = await mergedPdf.copyPages(srcPdf, srcPdf.getPageIndices());
-        copiedPages.forEach((page) => mergedPdf.addPage(page));
-
-        playHammer();
+        try {
+          const arrayBuffer = await file.arrayBuffer();
+          if (unmountedRef.current) return;
+          const srcPdf = await PDFDocument.load(arrayBuffer);
+          if (unmountedRef.current) return;
+          const copiedPages = await mergedPdf.copyPages(srcPdf, srcPdf.getPageIndices());
+          if (unmountedRef.current) return;
+          copiedPages.forEach((page) => mergedPdf.addPage(page));
+          totalInputBytes += file.size;
+          mergedFiles += 1;
+          playHammer();
+        } catch (err) {
+          if (unmountedRef.current) return;
+          // Keep going with the remaining files so one bad PDF does not sink the batch.
+          skipped.push(
+            `${file.name}: ${
+              isEncryptedPdfError(err)
+                ? ENCRYPTED_PDF_MESSAGE
+                : 'อ่านไฟล์ไม่ได้ ไฟล์อาจเสียหายหรือมีโครงสร้างที่ไม่รองรับ'
+            }`
+          );
+        }
         setProgress(Math.round(((i + 1) / files.length) * 85));
       }
 
+      if (unmountedRef.current) return;
+      if (mergedFiles === 0) {
+        setErrorMsg(`รวมไฟล์ PDF ไม่สำเร็จ:\n${skipped.join('\n')}`);
+        setIsCrafting(false);
+        return;
+      }
+
       const bytes = await mergedPdf.save({ useObjectStreams: true });
+      if (unmountedRef.current) return;
       const blob = new Blob([new Uint8Array(bytes)], { type: 'application/pdf' });
       const cleanName = (outputName.trim() || 'merged_forged').replace(/\.pdf$/i, '') + '.pdf';
 
       setProgress(100);
       setLootItem({
         id: `merge-${Date.now()}`,
-        originalName: `${files.length} PDF files`,
+        originalName: `${mergedFiles} PDF files`,
         outputName: cleanName,
         originalSize: totalInputBytes,
         outputSize: blob.size,
         blob,
+        note: skipped.length > 0 ? `ข้าม ${skipped.length} ไฟล์ที่ไม่สามารถอ่านได้` : undefined,
       });
+      if (skipped.length > 0) {
+        setErrorMsg(`ข้ามไฟล์ PDF เหล่านี้:\n${skipped.join('\n')}`);
+      }
       setIsCrafting(false);
       playLevelUp();
     } catch (err) {
+      if (unmountedRef.current) return;
       console.error(err);
       setErrorMsg(
         isEncryptedPdfError(err)
@@ -126,6 +158,7 @@ export function MergePdfWorkspace() {
             id="merged-name"
             type="text"
             value={outputName}
+            disabled={isCrafting}
             onChange={(e) => setOutputName(e.target.value)}
             placeholder="merged_forged.pdf"
             className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none"

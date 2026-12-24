@@ -8,6 +8,10 @@ import { useSound } from '@/components/context/SoundContext';
 interface PixelDropzoneProps {
   accept: string;
   acceptLabel: string;
+  /**
+   * Limits the file picker to one file. Dropped files are still passed through so
+   * single-file tools can filter by type and report the files they ignored.
+   */
   multiple?: boolean;
   disabled?: boolean;
   files: File[];

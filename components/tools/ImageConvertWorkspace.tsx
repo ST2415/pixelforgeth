@@ -22,6 +22,8 @@ import {
   partitionByInputLimit,
 } from '@/lib/inputLimits';
 import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
+import { revokePreviewUrls } from '@/lib/previewUrls';
+import { useUnmountRef } from '@/components/tools/useUnmountRef';
 
 const FORMATS: OutputMime[] = ['image/jpeg', 'image/png', 'image/webp'];
 
@@ -35,11 +37,12 @@ export function ImageConvertWorkspace() {
   const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
 
   const { playClick, playHammer, playLevelUp } = useSound();
+  const unmountedRef = useUnmountRef();
 
   // Free the preview images when new results replace the old ones.
   useEffect(() => {
     return () => {
-      lootItems.forEach((item) => item.previewUrl && URL.revokeObjectURL(item.previewUrl));
+      revokePreviewUrls(lootItems);
     };
   }, [lootItems]);
 
@@ -67,11 +70,18 @@ export function ImageConvertWorkspace() {
 
     const results: ForgedLootItem[] = [];
     const failed: string[] = [];
+    const abortIfUnmounted = () => {
+      if (!unmountedRef.current) return false;
+      revokePreviewUrls(results);
+      return true;
+    };
 
     for (let i = 0; i < files.length; i++) {
+      if (abortIfUnmounted()) return;
       const file = files[i];
       try {
         const forged = await forgeImage(file, { mime: target, quality: quality / 100 });
+        if (abortIfUnmounted()) return;
         const ext = MIME_EXT[target];
         const sameExt = fileExt(file.name) === ext || (ext === 'jpg' && fileExt(file.name) === 'jpeg');
 
@@ -89,11 +99,14 @@ export function ImageConvertWorkspace() {
         });
         playHammer();
       } catch (err) {
+        if (abortIfUnmounted()) return;
         failed.push(err instanceof Error ? err.message : `แปลง "${file.name}" ไม่สำเร็จ`);
       }
+      if (abortIfUnmounted()) return;
       setProgress(Math.round(((i + 1) / files.length) * 100));
     }
 
+    if (abortIfUnmounted()) return;
     setErrors(failed);
     setLootItems(results);
     setIsCrafting(false);
@@ -147,6 +160,7 @@ export function ImageConvertWorkspace() {
                 <button
                   key={mime}
                   type="button"
+                  disabled={isCrafting}
                   aria-pressed={target === mime}
                   onClick={() => {
                     playClick();
@@ -179,7 +193,7 @@ export function ImageConvertWorkspace() {
               max={100}
               step={5}
               value={quality}
-              disabled={!lossy}
+              disabled={!lossy || isCrafting}
               onChange={(e) => setQuality(Number(e.target.value))}
               className="w-full pixel-slider"
             />

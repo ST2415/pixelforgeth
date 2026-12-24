@@ -114,6 +114,9 @@ export async function forgeImage(
     const width = Math.max(1, Math.round(target.width));
     const height = Math.max(1, Math.round(target.height));
 
+    if (!Number.isFinite(width) || !Number.isFinite(height)) {
+      throw new ForgeImageError('ขนาดผลลัพธ์ไม่ถูกต้อง กรุณาตรวจสอบค่าความกว้างและความสูง');
+    }
     if (width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE) {
       throw new ForgeImageError(
         `ขนาดผลลัพธ์ ${width}×${height}px ใหญ่เกินไป (สูงสุด ${MAX_IMAGE_SIDE}px ต่อด้าน)`

@@ -361,6 +361,7 @@ export function VideoCompressWorkspace() {
               min={20}
               max={36}
               step={1}
+              disabled={isCrafting}
               value={crf}
               onChange={(e) => setCrf(Number(e.target.value))}
               className="w-full pixel-slider"
@@ -379,6 +380,7 @@ export function VideoCompressWorkspace() {
             <select
               id="video-width"
               value={maxWidth}
+              disabled={isCrafting}
               onChange={(e) => {
                 playClick();
                 setMaxWidth(Number(e.target.value));
@@ -399,6 +401,7 @@ export function VideoCompressWorkspace() {
             <select
               id="video-mode"
               value={mode}
+              disabled={isCrafting}
               onChange={(e) => {
                 playClick();
                 const next = e.target.value as 'auto' | 'compat';
@@ -424,6 +427,7 @@ export function VideoCompressWorkspace() {
             <select
               id="video-speed"
               value={encodeSpeed}
+              disabled={isCrafting}
               onChange={(e) => {
                 playClick();
                 setEncodeSpeed(e.target.value);

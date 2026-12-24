@@ -19,11 +19,15 @@ import {
   sameFormatMime,
 } from '@/lib/imageForge';
 import {
+  MAX_CANVAS_PIXELS,
   MAX_CANVAS_PIXELS_LABEL,
   MAX_IMAGE_LABEL,
+  MAX_IMAGE_SIDE,
   partitionByInputLimit,
 } from '@/lib/inputLimits';
 import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
+import { revokePreviewUrls } from '@/lib/previewUrls';
+import { useUnmountRef } from '@/components/tools/useUnmountRef';
 
 type ResizeMode = 'fit' | 'percent' | 'exact';
 type FormatChoice = 'keep' | OutputMime;
@@ -57,10 +61,11 @@ export function ImageResizeWorkspace() {
   const resultIdRef = useRef(0);
 
   const { playClick, playHammer, playLevelUp } = useSound();
+  const unmountedRef = useUnmountRef();
 
   useEffect(() => {
     return () => {
-      lootItems.forEach((item) => item.previewUrl && URL.revokeObjectURL(item.previewUrl));
+      revokePreviewUrls(lootItems);
     };
   }, [lootItems]);
 
@@ -115,11 +120,22 @@ export function ImageResizeWorkspace() {
   };
 
   const validate = (): string | null => {
-    if (mode === 'fit' && maxWidth <= 0 && maxHeight <= 0) {
-      return 'กรุณาระบุความกว้างสูงสุดหรือความสูงสูงสุดอย่างน้อย 1 ค่า';
+    if (mode === 'fit') {
+      if (maxWidth <= 0 && maxHeight <= 0) {
+        return 'กรุณาระบุความกว้างสูงสุดหรือความสูงสูงสุดอย่างน้อย 1 ค่า';
+      }
+      if (allowUpscale && (maxWidth > MAX_IMAGE_SIDE || maxHeight > MAX_IMAGE_SIDE)) {
+        return `ความกว้างและความสูงต้องไม่เกิน ${MAX_IMAGE_SIDE}px ต่อด้าน`;
+      }
     }
-    if (mode === 'exact' && (exactWidth < 1 || exactHeight < 1)) {
-      return 'ความกว้างและความสูงต้องมากกว่า 0';
+    if (mode === 'exact') {
+      if (exactWidth < 1 || exactHeight < 1) return 'ความกว้างและความสูงต้องมากกว่า 0';
+      if (exactWidth > MAX_IMAGE_SIDE || exactHeight > MAX_IMAGE_SIDE) {
+        return `ความกว้างและความสูงต้องไม่เกิน ${MAX_IMAGE_SIDE}px ต่อด้าน`;
+      }
+      if (exactWidth * exactHeight > MAX_CANVAS_PIXELS) {
+        return `ขนาดผลลัพธ์ ${exactWidth}×${exactHeight}px เกินขีดจำกัด ${MAX_CANVAS_PIXELS_LABEL}`;
+      }
     }
     return null;
   };
@@ -145,17 +161,25 @@ export function ImageResizeWorkspace() {
     const failed: string[] = [];
     let gpsCount = 0;
     let unchanged = 0;
+    const abortIfUnmounted = () => {
+      if (!unmountedRef.current) return false;
+      revokePreviewUrls(results);
+      return true;
+    };
 
     for (let i = 0; i < files.length; i++) {
+      if (abortIfUnmounted()) return;
       const file = files[i];
       try {
         const hadGps = await hasExifGps(file);
+        if (abortIfUnmounted()) return;
         const mime: OutputMime = format === 'keep' ? sameFormatMime(file) : format;
         const forged = await forgeImage(file, {
           mime,
           quality: quality / 100,
           resolveSize,
         });
+        if (abortIfUnmounted()) return;
 
         if (hadGps) gpsCount += 1;
         const resized =
@@ -179,11 +203,14 @@ export function ImageResizeWorkspace() {
         });
         playHammer();
       } catch (err) {
+        if (abortIfUnmounted()) return;
         failed.push(err instanceof Error ? err.message : `ปรับขนาด "${file.name}" ไม่สำเร็จ`);
       }
+      if (abortIfUnmounted()) return;
       setProgress(Math.round(((i + 1) / files.length) * 100));
     }
 
+    if (abortIfUnmounted()) return;
     setErrors(failed);
     setGpsCleaned(gpsCount);
     setUnchangedCount(unchanged);
@@ -235,6 +262,7 @@ export function ImageResizeWorkspace() {
               <button
                 key={m.key}
                 type="button"
+                disabled={isCrafting}
                 aria-pressed={mode === m.key}
                 onClick={() => {
                   playClick();
@@ -285,6 +313,7 @@ export function ImageResizeWorkspace() {
                     id="max-w"
                     type="number"
                     min={0}
+                    disabled={isCrafting}
                     value={maxWidthText}
                     onChange={(e) => setMaxWidthText(e.target.value)}
                     className={numberInput}
@@ -298,6 +327,7 @@ export function ImageResizeWorkspace() {
                     id="max-h"
                     type="number"
                     min={0}
+                    disabled={isCrafting}
                     value={maxHeightText}
                     placeholder="ไม่จำกัด"
                     onChange={(e) => setMaxHeightText(e.target.value)}
@@ -311,6 +341,7 @@ export function ImageResizeWorkspace() {
                   <button
                     key={p}
                     type="button"
+                    disabled={isCrafting}
                     onClick={() => {
                       playClick();
                       setMaxWidthText(String(p));
@@ -325,6 +356,7 @@ export function ImageResizeWorkspace() {
                 <input
                   type="checkbox"
                   checked={allowUpscale}
+                  disabled={isCrafting}
                   onChange={(e) => setAllowUpscale(e.target.checked)}
                   className="w-4 h-4 accent-[#ffd780]"
                 />
@@ -347,6 +379,7 @@ export function ImageResizeWorkspace() {
                 min={10}
                 max={200}
                 step={5}
+                disabled={isCrafting}
                 value={percent}
                 onChange={(e) => setPercent(Number(e.target.value))}
                 className="w-full pixel-slider"
@@ -364,6 +397,7 @@ export function ImageResizeWorkspace() {
                   id="exact-w"
                   type="number"
                   min={1}
+                  disabled={isCrafting}
                   value={exactWidthText}
                   onChange={(e) => setExactWidthText(e.target.value)}
                   className={numberInput}
@@ -377,6 +411,7 @@ export function ImageResizeWorkspace() {
                   id="exact-h"
                   type="number"
                   min={1}
+                  disabled={isCrafting}
                   value={exactHeightText}
                   onChange={(e) => setExactHeightText(e.target.value)}
                   className={numberInput}
@@ -394,6 +429,7 @@ export function ImageResizeWorkspace() {
             <select
               id="resize-format"
               value={format}
+              disabled={isCrafting}
               onChange={(e) => setFormat(e.target.value as FormatChoice)}
               className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none"
             >
@@ -418,7 +454,7 @@ export function ImageResizeWorkspace() {
               max={100}
               step={5}
               value={quality}
-              disabled={!lossyOutput}
+              disabled={!lossyOutput || isCrafting}
               onChange={(e) => setQuality(Number(e.target.value))}
               className="w-full pixel-slider"
             />

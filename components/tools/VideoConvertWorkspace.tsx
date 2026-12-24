@@ -49,6 +49,7 @@ export function VideoConvertWorkspace() {
   const stopProgressRef = useRef<(() => void) | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
+  const [resultTarget, setResultTarget] = useState<ConvertTarget>('mp3');
 
   const { playClick, playHammer, playLevelUp } = useSound();
 
@@ -89,9 +90,15 @@ export function VideoConvertWorkspace() {
   const handleStart = async () => {
     if (files.length === 0 || isCrafting) return;
 
-    if (target === 'gif' && (gifDuration <= 0 || gifDuration > MAX_GIF_SECONDS)) {
-      setErrorMsg(`ความยาว GIF ต้องอยู่ระหว่าง 1 ถึง ${MAX_GIF_SECONDS} วินาที (GIF ยาวเกินไปไฟล์จะใหญ่มาก)`);
-      return;
+    if (target === 'gif') {
+      if (!Number.isFinite(gifStart) || gifStart < 0) {
+        setErrorMsg('เวลาเริ่มต้นต้องเป็นตัวเลขตั้งแต่ 0 วินาทีขึ้นไป');
+        return;
+      }
+      if (!Number.isFinite(gifDuration) || gifDuration < 1 || gifDuration > MAX_GIF_SECONDS) {
+        setErrorMsg(`ความยาว GIF ต้องอยู่ระหว่าง 1 ถึง ${MAX_GIF_SECONDS} วินาที (GIF ยาวเกินไปไฟล์จะใหญ่มาก)`);
+        return;
+      }
     }
 
     setErrorMsg(null);
@@ -100,6 +107,7 @@ export function VideoConvertWorkspace() {
     setProgress(2);
     setDetailText('');
     setLootItems([]);
+    setResultTarget(target);
     cancelledRef.current = false;
     processingRef.current = true;
     const startedAt = performance.now();
@@ -284,6 +292,7 @@ export function VideoConvertWorkspace() {
               <button
                 key={t}
                 type="button"
+                disabled={isCrafting}
                 aria-pressed={target === t}
                 onClick={() => {
                   playClick();
@@ -304,6 +313,7 @@ export function VideoConvertWorkspace() {
               <select
                 id="mp3-bitrate"
                 value={bitrate}
+                disabled={isCrafting}
                 onChange={(e) => setBitrate(Number(e.target.value))}
                 className={selectInput}
               >
@@ -327,8 +337,12 @@ export function VideoConvertWorkspace() {
                   type="number"
                   min={0}
                   step={0.5}
+                  disabled={isCrafting}
                   value={gifStart}
-                  onChange={(e) => setGifStart(Math.max(0, Number(e.target.value)))}
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    setGifStart(Number.isFinite(next) && next >= 0 ? next : 0);
+                  }}
                   className={numberInput}
                 />
               </div>
@@ -342,8 +356,12 @@ export function VideoConvertWorkspace() {
                   min={1}
                   max={MAX_GIF_SECONDS}
                   step={0.5}
+                  disabled={isCrafting}
                   value={gifDuration}
-                  onChange={(e) => setGifDuration(Number(e.target.value))}
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    setGifDuration(Number.isFinite(next) && next >= 0 ? next : 0);
+                  }}
                   className={numberInput}
                 />
               </div>
@@ -354,6 +372,7 @@ export function VideoConvertWorkspace() {
                 <select
                   id="gif-width"
                   value={gifWidth}
+                  disabled={isCrafting}
                   onChange={(e) => setGifWidth(Number(e.target.value))}
                   className={selectInput}
                 >
@@ -371,6 +390,7 @@ export function VideoConvertWorkspace() {
                 <select
                   id="gif-fps"
                   value={gifFps}
+                  disabled={isCrafting}
                   onChange={(e) => setGifFps(Number(e.target.value))}
                   className={selectInput}
                 >
@@ -413,8 +433,8 @@ export function VideoConvertWorkspace() {
       {!isCrafting && (
         <ForgeResults
           items={lootItems}
-          zipName={`pixelforgeth_video_to_${target}.zip`}
-          neutral={target === 'gif'}
+          zipName={`pixelforgeth_video_to_${resultTarget}.zip`}
+          neutral={resultTarget === 'gif'}
         />
       )}
     </div>

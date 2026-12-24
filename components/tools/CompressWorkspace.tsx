@@ -15,6 +15,8 @@ import {
   partitionByInputLimit,
 } from '@/lib/inputLimits';
 import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
+import { revokePreviewUrls } from '@/lib/previewUrls';
+import { useUnmountRef } from '@/components/tools/useUnmountRef';
 
 type OutputFormat = 'original' | 'image/webp' | 'image/jpeg';
 
@@ -30,13 +32,12 @@ export function CompressWorkspace() {
   const [inputErrors, setInputErrors] = useState<string[]>([]);
 
   const { playClick, playHammer, playLevelUp } = useSound();
+  const unmountedRef = useUnmountRef();
 
   // ล้าง Preview URLs เมื่อเคลียร์ข้อมูลหรือปิดหน้า
   useEffect(() => {
     return () => {
-      lootItems.forEach((item) => {
-        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
-      });
+      revokePreviewUrls(lootItems);
     };
   }, [lootItems]);
 
@@ -65,8 +66,14 @@ export function CompressWorkspace() {
 
     const results: ForgedLootItem[] = [];
     const failed: string[] = [];
+    const abortIfUnmounted = () => {
+      if (!unmountedRef.current) return false;
+      revokePreviewUrls(results);
+      return true;
+    };
 
     for (let i = 0; i < files.length; i++) {
+      if (abortIfUnmounted()) return;
       const file = files[i];
       try {
         const sourceMime = knownImageMime(file);
@@ -86,6 +93,7 @@ export function CompressWorkspace() {
             return { width: sourceWidth, height: sourceHeight };
           },
         });
+        if (abortIfUnmounted()) return;
         const forged: ForgedLootItem = {
           id: `${file.name}-${Date.now()}-${Math.random()}`,
           originalName: file.name,
@@ -115,13 +123,16 @@ export function CompressWorkspace() {
         }
         playHammer();
       } catch (err) {
+        if (abortIfUnmounted()) return;
         console.error(err);
         failed.push(file.name);
       }
+      if (abortIfUnmounted()) return;
       const pct = Math.round(((i + 1) / files.length) * 100);
       setProgress(pct);
     }
 
+    if (abortIfUnmounted()) return;
     setFailedNames(failed);
     setLootItems(results);
     setIsCrafting(false);
@@ -185,6 +196,7 @@ export function CompressWorkspace() {
               min={10}
               max={100}
               step={5}
+              disabled={isCrafting}
               value={quality}
               onChange={(e) => setQuality(Number(e.target.value))}
               className="w-full pixel-slider"
@@ -204,6 +216,7 @@ export function CompressWorkspace() {
             <select
               id="max-width-select"
               value={maxWidth}
+              disabled={isCrafting}
               onChange={(e) => {
                 playClick();
                 setMaxWidth(Number(e.target.value));
@@ -226,6 +239,7 @@ export function CompressWorkspace() {
             <select
               id="format-select"
               value={outputFormat}
+              disabled={isCrafting}
               onChange={(e) => {
                 playClick();
                 setOutputFormat(e.target.value as OutputFormat);
