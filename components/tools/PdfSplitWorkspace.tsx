@@ -190,12 +190,7 @@ export function PdfSplitWorkspace() {
 
   return (
     <div className="space-y-6">
-      <ToolHeader
-        category="pdf"
-        titleTh="แยกหน้า PDF"
-        titleEn="SPLIT PDF"
-        description="ดึงเฉพาะหน้าที่ต้องการ หรือแยกเอกสารออกเป็นหลายไฟล์ ทำงานในเบราว์เซอร์ไม่ส่งไฟล์ออกนอกเครื่อง"
-      />
+      <ToolHeader toolId="pdf-split" />
 
       <PixelDropzone
         accept="application/pdf,.pdf"

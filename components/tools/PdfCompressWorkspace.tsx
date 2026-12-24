@@ -6,6 +6,7 @@ import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
 import { ForgedLootItem } from '@/components/ui/LootCard';
 import { ForgeResults } from '@/components/ui/ForgeResults';
+import { ToolHeader } from '@/components/ui/ToolHeader';
 import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
 import { getAssetManifest } from '@/lib/assetManifest';
@@ -160,14 +161,13 @@ async function compressPdfByRasterizing(
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      await page.render({
-        canvas,
-        canvasContext: ctx,
-        viewport,
-      }).promise;
-
       let jpgBlob: Blob | null = null;
       try {
+        await page.render({
+          canvas,
+          canvasContext: ctx,
+          viewport,
+        }).promise;
         jpgBlob = await new Promise<Blob | null>((resolve) => {
           canvas.toBlob(resolve, 'image/jpeg', jpegQuality);
         });
@@ -324,22 +324,7 @@ export function PdfCompressWorkspace() {
 
   return (
     <div className="space-y-6">
-      <div className="rpg-panel p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <span className="font-pixel text-[10px] px-2.5 py-1 bg-[#7ee4e3] text-[#1d1f29]">
-            PDF TOME
-          </span>
-          <span className="font-pixel text-[10px] px-2.5 py-1 bg-[#99ff88] text-[#1d1f29]">
-            100% CLIENT-SIDE
-          </span>
-        </div>
-        <h1 className="text-xl sm:text-2xl font-bold text-white mt-2">
-          📜 ย่อขนาดไฟล์ PDF (Compress PDF)
-        </h1>
-        <p className="text-sm text-[#a7b1c1] mt-1">
-          ลดขนาดไฟล์ PDF ในเบราว์เซอร์ เหมาะสำหรับไฟล์ที่มีรูปภาพหรือหน้าสแกนขนาดใหญ่ โดยไม่ส่งไฟล์ออกนอกเครื่อง
-        </p>
-      </div>
+      <ToolHeader toolId="pdf-compress" />
 
       <PixelDropzone
         accept="application/pdf,.pdf"

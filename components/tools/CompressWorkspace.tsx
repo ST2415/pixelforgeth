@@ -5,9 +5,10 @@ import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
 import { ForgedLootItem } from '@/components/ui/LootCard';
 import { ForgeResults } from '@/components/ui/ForgeResults';
+import { ToolHeader } from '@/components/ui/ToolHeader';
 import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
-import { MIME_EXT, OutputMime, forgeImage } from '@/lib/imageForge';
+import { MIME_EXT, OutputMime, baseName, forgeImage, knownImageMime } from '@/lib/imageForge';
 import {
   MAX_CANVAS_PIXELS_LABEL,
   MAX_IMAGE_LABEL,
@@ -16,52 +17,6 @@ import {
 import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
 
 type OutputFormat = 'original' | 'image/webp' | 'image/jpeg';
-
-async function compressSingleImage(
-  file: File,
-  quality: number,
-  maxWidth: number,
-  outputFormat: OutputFormat
-): Promise<ForgedLootItem> {
-  let targetMime: OutputMime;
-  if (outputFormat !== 'original') {
-    targetMime = outputFormat;
-  } else if (file.type === 'image/jpeg' || file.type === 'image/png' || file.type === 'image/webp') {
-    targetMime = file.type;
-  } else {
-    targetMime = 'image/jpeg';
-  }
-
-  const forged = await forgeImage(file, {
-    mime: targetMime,
-    quality: quality / 100,
-    resolveSize: (sourceWidth, sourceHeight) => {
-      if (maxWidth > 0 && sourceWidth > maxWidth) {
-        return {
-          width: maxWidth,
-          height: Math.max(1, Math.round(sourceHeight * (maxWidth / sourceWidth))),
-        };
-      }
-      return { width: sourceWidth, height: sourceHeight };
-    },
-  });
-
-  const baseName = file.name.replace(/\.[^/.]+$/, '');
-  const outputName = `${baseName}_forged.${MIME_EXT[targetMime]}`;
-  const previewUrl = URL.createObjectURL(forged.blob);
-
-  return {
-    id: `${file.name}-${Date.now()}-${Math.random()}`,
-    originalName: file.name,
-    outputName,
-    originalSize: file.size,
-    outputSize: forged.blob.size,
-    blob: forged.blob,
-    previewUrl,
-    width: forged.width,
-    height: forged.height,
-  };
-}
 
 export function CompressWorkspace() {
   const [files, setFiles] = useState<File[]>([]);
@@ -114,9 +69,35 @@ export function CompressWorkspace() {
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       try {
-        const forged = await compressSingleImage(file, quality, maxWidth, outputFormat);
-        const keepsFormat =
-          outputFormat === 'original' && ['image/jpeg', 'image/png', 'image/webp'].includes(file.type);
+        const sourceMime = knownImageMime(file);
+        const targetMime: OutputMime =
+          outputFormat !== 'original' ? outputFormat : (sourceMime ?? 'image/jpeg');
+
+        const forgedImage = await forgeImage(file, {
+          mime: targetMime,
+          quality: quality / 100,
+          resolveSize: (sourceWidth, sourceHeight) => {
+            if (maxWidth > 0 && sourceWidth > maxWidth) {
+              return {
+                width: maxWidth,
+                height: Math.max(1, Math.round(sourceHeight * (maxWidth / sourceWidth))),
+              };
+            }
+            return { width: sourceWidth, height: sourceHeight };
+          },
+        });
+        const forged: ForgedLootItem = {
+          id: `${file.name}-${Date.now()}-${Math.random()}`,
+          originalName: file.name,
+          outputName: `${baseName(file.name)}_forged.${MIME_EXT[targetMime]}`,
+          originalSize: file.size,
+          outputSize: forgedImage.blob.size,
+          blob: forgedImage.blob,
+          previewUrl: URL.createObjectURL(forgedImage.blob),
+          width: forgedImage.width,
+          height: forgedImage.height,
+        };
+        const keepsFormat = outputFormat === 'original' && sourceMime !== null;
 
         if (keepsFormat && maxWidth === 0 && forged.outputSize >= file.size) {
           // Already well compressed: hand back the original so we never make it bigger.
@@ -149,23 +130,7 @@ export function CompressWorkspace() {
 
   return (
     <div className="space-y-6">
-      {/* Header ของหน้าเครื่องมือ */}
-      <div className="rpg-panel p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <span className="font-pixel text-[10px] px-2.5 py-1 bg-[#42a5f5] text-[#1d1f29]">
-            IMAGE FORGE
-          </span>
-          <span className="font-pixel text-[10px] px-2.5 py-1 bg-[#99ff88] text-[#1d1f29]">
-            100% CLIENT-SIDE
-          </span>
-        </div>
-        <h1 className="text-xl sm:text-2xl font-bold text-white mt-2">
-          🖼️ ย่อขนาดรูปภาพ (Compress Image)
-        </h1>
-        <p className="text-sm text-[#a7b1c1] mt-1">
-          บีบอัดไฟล์ JPG, PNG และ WebP ทีละหลายไฟล์พร้อมกัน ปรับระดับคุณภาพและความกว้างสูงสุดได้ทันทีในเบราว์เซอร์
-        </p>
-      </div>
+      <ToolHeader toolId="image-compress" />
 
       {/* กล่องเตาหลอมลากวางไฟล์ */}
       <PixelDropzone

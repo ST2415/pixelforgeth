@@ -104,12 +104,7 @@ export function ImageConvertWorkspace() {
 
   return (
     <div className="space-y-6">
-      <ToolHeader
-        category="image"
-        titleTh="แปลงนามสกุลรูป"
-        titleEn="CONVERT IMAGE"
-        description="หลอมเปลี่ยนนามสกุลไฟล์ภาพข้ามไปมาระหว่าง JPG, PNG และ WebP ทีละหลายไฟล์พร้อมกัน"
-      />
+      <ToolHeader toolId="image-convert" />
 
       <PixelDropzone
         accept="image/*"

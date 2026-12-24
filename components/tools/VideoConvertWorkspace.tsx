@@ -11,11 +11,10 @@ import { useSound } from '@/components/context/SoundContext';
 import { LargeVideoNotice } from '@/components/ui/LargeVideoNotice';
 import { MAX_VIDEO_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
 import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
+import { explainFfmpegFailure } from '@/lib/ffmpegErrors';
 import {
   clearFfmpegLog,
   etaText,
-  explainEngineError,
-  explainMemoryError,
   getFfmpeg,
   getFfmpegLog,
   isTerminatedError,
@@ -32,18 +31,6 @@ const MAX_GIF_SECONDS = 20;
 const GIF_WIDTHS = [240, 320, 480, 640];
 const GIF_FPS = [8, 10, 12, 15];
 const MP3_BITRATES = [96, 128, 192, 256, 320];
-
-function explainError(log: string, err?: unknown): string {
-  const memory = explainMemoryError(log, err);
-  if (memory) return memory;
-  if (/does not contain any stream|Stream map .* matches no streams/i.test(log)) {
-    return 'วิดีโอนี้ไม่มีแทร็กเสียง จึงสกัดเป็น MP3 ไม่ได้';
-  }
-  if (/Invalid data found|moov atom not found|could not find codec/i.test(log)) {
-    return 'อ่านไฟล์วิดีโอนี้ไม่ได้ ไฟล์อาจเสียหายหรือใช้โคเดกที่ไม่รองรับ';
-  }
-  return 'แปลงไฟล์ไม่สำเร็จ ลองใช้ไฟล์ที่เล็กลงหรือรีเฟรชหน้าแล้วลองใหม่';
-}
 
 export function VideoConvertWorkspace() {
   const [files, setFiles] = useState<File[]>([]);
@@ -187,7 +174,17 @@ export function VideoConvertWorkspace() {
         } catch (err) {
           if (cancelledRef.current || isTerminatedError(err)) throw err; // Cancel is not an error to log
           console.error(err);
-          failed.push(`${file.name}: ${explainError(getFfmpegLog(), err)}`);
+          failed.push(
+            `${file.name}: ${explainFfmpegFailure(getFfmpegLog(), err, {
+              missingStream:
+                target === 'mp3'
+                  ? 'วิดีโอนี้ไม่มีแทร็กเสียง จึงสกัดเป็น MP3 ไม่ได้'
+                  : 'วิดีโอนี้ไม่มีภาพเคลื่อนไหวที่ใช้สร้าง GIF ได้',
+              emptyOutput:
+                'ช่วงเวลาที่เลือกหรือไฟล์นี้ไม่มีข้อมูลให้แปลง ลองปรับเวลาเริ่ม/ความยาวหรือใช้ไฟล์อื่น',
+              fallback: 'แปลงไฟล์ไม่สำเร็จ ลองใช้ไฟล์ที่เล็กลงหรือรีเฟรชหน้าแล้วลองใหม่',
+            })}`
+          );
           // the engine may be in a bad state after an error, start fresh next time
           stopProgressRef.current?.();
           stopProgressRef.current = null;
@@ -221,8 +218,10 @@ export function VideoConvertWorkspace() {
         setErrorMsg('ยกเลิกงานแล้ว');
       } else {
         setErrorMsg(
-          explainEngineError(err) ??
-            'โหลดเอนจิน FFmpeg ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วรีเฟรชหน้าอีกครั้ง'
+          explainFfmpegFailure(getFfmpegLog(), err, {
+            fallback:
+              'โหลดเอนจิน FFmpeg ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วรีเฟรชหน้าอีกครั้ง',
+          })
         );
       }
     } finally {
@@ -247,10 +246,7 @@ export function VideoConvertWorkspace() {
   return (
     <div className="space-y-6">
       <ToolHeader
-        category="video"
-        titleTh="วิดีโอเป็น MP3 / GIF"
-        titleEn="VIDEO TO MP3 / GIF"
-        description={`สกัดไฟล์เสียง MP3 ออกจากวิดีโอ หรือหลอมคลิปสั้นให้เป็นภาพเคลื่อนไหว GIF ในเบราว์เซอร์ 100% (สูงสุด ${MAX_VIDEO_LABEL}/ไฟล์ • ${maxBatchFilesLabel('video')})`}
+        toolId="video-convert"
         badge="FFMPEG.WASM • LOCAL"
         badgeColor="#ffd780"
       />

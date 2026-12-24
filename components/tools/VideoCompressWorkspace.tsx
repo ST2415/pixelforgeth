@@ -5,6 +5,7 @@ import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
 import { ForgedLootItem } from '@/components/ui/LootCard';
 import { ForgeResults } from '@/components/ui/ForgeResults';
+import { ToolHeader } from '@/components/ui/ToolHeader';
 import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
 import { LargeVideoNotice } from '@/components/ui/LargeVideoNotice';
@@ -13,12 +14,11 @@ import { MAX_VIDEO_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
 import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
 import { isTurboSupported, startTurboTranscode } from '@/lib/turboTranscode';
 import type { TurboJob } from '@/lib/turboTranscode';
+import { explainFfmpegFailure } from '@/lib/ffmpegErrors';
 import {
   FfmpegEngineError,
   clearFfmpegLog,
   etaText,
-  explainEngineError,
-  explainMemoryError,
   getFfmpeg,
   getFfmpegLog,
   isTerminatedError,
@@ -32,15 +32,6 @@ import {
 const subscribeTurboSupport = () => () => {};
 const getTurboSupportSnapshot = () => isTurboSupported();
 const getServerTurboSupportSnapshot = () => false;
-
-function explainError(log: string, err?: unknown): string {
-  const memory = explainMemoryError(log, err);
-  if (memory) return memory;
-  if (/Invalid data found|moov atom not found|could not find codec|Unknown decoder/i.test(log)) {
-    return 'อ่านไฟล์วิดีโอนี้ไม่ได้ ไฟล์อาจเสียหายหรือใช้โคเดกที่ไม่รองรับ';
-  }
-  return 'ย่อวิดีโอนี้ไม่สำเร็จ ลองใช้ไฟล์ที่เล็กลงหรือรีเฟรชหน้าแล้วลองใหม่อีกครั้ง';
-}
 
 export function VideoCompressWorkspace() {
   const [files, setFiles] = useState<File[]>([]);
@@ -190,12 +181,22 @@ export function VideoCompressWorkspace() {
             // Read the file from disk piece by piece (no full copy in memory)
             mounted = await mountInputFile(ffmpeg, file, String(i));
 
-            const args = ['-i', mounted.path, '-c:v', 'libx264', '-crf', String(crf), '-preset', encodeSpeed];
-
-            if (maxWidth > 0) {
-              // ย่อความกว้างตามสัดส่วนและให้หารด้วย 2 ลงตัวตามข้อกำหนด H.264
-              args.push('-vf', `scale='min(${maxWidth},iw)':-2`);
-            }
+            const args = [
+              '-i',
+              mounted.path,
+              '-c:v',
+              'libx264',
+              '-pix_fmt',
+              'yuv420p',
+              '-crf',
+              String(crf),
+              '-preset',
+              encodeSpeed,
+              '-vf',
+              maxWidth > 0
+                ? `scale='trunc(min(${maxWidth},iw)/2)*2':-2`
+                : `scale='trunc(iw/2)*2':'trunc(ih/2)*2'`,
+            ];
 
             args.push('-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', outputNameInternal);
 
@@ -211,6 +212,8 @@ export function VideoCompressWorkspace() {
           }
 
           if (cancelledRef.current) throw new Error('Cancelled');
+
+          if (blob.size === 0) throw new Error('empty output');
 
           if (blob.size >= file.size) {
             // Already well compressed: hand back the original so we never make it bigger.
@@ -239,7 +242,14 @@ export function VideoCompressWorkspace() {
         } catch (err) {
           if (cancelledRef.current || err instanceof FfmpegEngineError) throw err;
           console.error(err);
-          failed.push(`${file.name}: ${explainError(getFfmpegLog(), err)}`);
+          failed.push(
+            `${file.name}: ${explainFfmpegFailure(getFfmpegLog(), err, {
+              missingStream: 'วิดีโอนี้ไม่มีแทร็กภาพสำหรับเข้ารหัสเป็น MP4',
+              emptyOutput:
+                'วิดีโอนี้ไม่มีข้อมูลให้เข้ารหัส ไฟล์อาจเสียหายหรือยาวไม่พอสำหรับการบีบอัด',
+              fallback: 'ย่อวิดีโอนี้ไม่สำเร็จ ลองใช้ไฟล์ที่เล็กลงหรือรีเฟรชหน้าแล้วลองใหม่อีกครั้ง',
+            })}`
+          );
           // the engine may be in a bad state after an error, start fresh next time
           stopProgressRef.current?.();
           stopProgressRef.current = null;
@@ -275,14 +285,15 @@ export function VideoCompressWorkspace() {
           if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
         });
       }
-      const memoryMessage = explainMemoryError(getFfmpegLog(), err);
-      const engineMessage = explainEngineError(err);
       if (!wasCancelled) resetFfmpeg();
       if (wasCancelled) {
         setErrorMsg('ยกเลิกงานแล้ว');
       } else {
         setErrorMsg(
-          engineMessage ?? memoryMessage ?? 'ย่อวิดีโอไม่สำเร็จ ไฟล์อาจเสียหายหรือใช้โคเดกที่ไม่รองรับ ลองรีเฟรชหน้าแล้วลองใหม่อีกครั้ง'
+          explainFfmpegFailure(getFfmpegLog(), err, {
+            fallback:
+              'ย่อวิดีโอไม่สำเร็จ ไฟล์อาจเสียหายหรือใช้โคเดกที่ไม่รองรับ ลองรีเฟรชหน้าแล้วลองใหม่อีกครั้ง',
+          })
         );
       }
     } finally {
@@ -303,22 +314,11 @@ export function VideoCompressWorkspace() {
 
   return (
     <div className="space-y-6">
-      <div className="rpg-panel p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <span className="font-pixel text-[10px] px-2.5 py-1 bg-[#99ff88] text-[#1d1f29]">
-            VIDEO ARENA
-          </span>
-          <span className="font-pixel text-[10px] px-2.5 py-1 bg-[#ffd780] text-[#1d1f29]">
-            FFMPEG.WASM • LOCAL
-          </span>
-        </div>
-        <h1 className="text-xl sm:text-2xl font-bold text-white mt-2">
-          🎬 ย่อขนาดวิดีโอ (Compress Video)
-        </h1>
-        <p className="text-sm text-[#a7b1c1] mt-1">
-          บีบอัดไฟล์วิดีโอเป็น MP4 (H.264/AAC) บนเบราว์เซอร์โดยไม่ส่งขึ้นเซิร์ฟเวอร์ (รองรับไฟล์ใหญ่สูงสุด {MAX_VIDEO_LABEL} ต่อไฟล์ • สูงสุด {maxBatchFilesLabel('video')})
-        </p>
-      </div>
+      <ToolHeader
+        toolId="video-compress"
+        badge="FFMPEG.WASM • LOCAL"
+        badgeColor="#ffd780"
+      />
 
       <PixelDropzone
         accept="video/*"

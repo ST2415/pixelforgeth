@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import {
+  FfmpegEngineError,
+  explainFfmpegFailure,
+  explainMemoryError,
+} from '@/lib/ffmpegErrors';
+
+describe('explainFfmpegFailure', () => {
+  it('explains a missing FFmpeg engine before looking at the command log', () => {
+    const err = new FfmpegEngineError('missing', ['/ffmpeg/hash/ffmpeg-core.wasm']);
+    const message = explainFfmpegFailure('', err);
+
+    expect(message).toContain('/ffmpeg/hash/ffmpeg-core.wasm');
+    expect(message).toContain('npm install');
+  });
+
+  it('detects browser out-of-memory errors', () => {
+    const message = explainFfmpegFailure('', new RangeError('Array buffer allocation failed'));
+
+    expect(message).toContain('หน่วยความจำ');
+    expect(explainMemoryError('out of memory', new Error('OOM'))).toBeTruthy();
+  });
+
+  it('classifies common FFmpeg command errors', () => {
+    expect(explainFfmpegFailure('moov atom not found')).toContain('อ่านไฟล์วิดีโอนี้ไม่ได้');
+    expect(
+      explainFfmpegFailure('Output file #0 does not contain any stream', undefined, {
+        missingStream: 'ไม่มีแทร็กเสียง',
+      })
+    ).toBe('ไม่มีแทร็กเสียง');
+    expect(explainFfmpegFailure('Output file is empty, nothing was encoded')).toContain(
+      'ไม่มีข้อมูลให้ประมวลผล'
+    );
+    expect(explainFfmpegFailure('width not divisible by 2')).toContain('เลขคี่');
+  });
+
+  it('reads failure details from the thrown error as well as the log', () => {
+    expect(explainFfmpegFailure('', new Error('FFmpeg produced empty output'))).toContain(
+      'ไม่มีข้อมูลให้ประมวลผล'
+    );
+    expect(explainFfmpegFailure('', new Error('empty-output'))).toContain(
+      'ไม่มีข้อมูลให้ประมวลผล'
+    );
+  });
+
+  it('uses the provided fallback when nothing matches', () => {
+    expect(explainFfmpegFailure('something unusual', undefined, { fallback: 'ลองใหม่' })).toBe(
+      'ลองใหม่'
+    );
+    expect(explainFfmpegFailure('something unusual')).toContain('ประมวลผลวิดีโอไม่สำเร็จ');
+  });
+});

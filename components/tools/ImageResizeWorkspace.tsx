@@ -198,12 +198,7 @@ export function ImageResizeWorkspace() {
 
   return (
     <div className="space-y-6">
-      <ToolHeader
-        category="image"
-        titleTh="ปรับขนาดรูปภาพ"
-        titleEn="RESIZE & STRIP EXIF"
-        description="ปรับความกว้าง-ความสูงตามต้องการ พร้อมล้างข้อมูลพิกัด GPS และข้อมูลกล้องออกจากภาพ"
-      />
+      <ToolHeader toolId="image-resize" />
 
       <PixelDropzone
         accept="image/*"

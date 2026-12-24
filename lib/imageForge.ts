@@ -25,11 +25,23 @@ export function fileExt(fileName: string): string {
   return match ? match[1] : '';
 }
 
+/** The image format we can write, if the input is a known JPG/PNG/WebP; otherwise null. */
+export function knownImageMime(file: Pick<File, 'type' | 'name'>): OutputMime | null {
+  const type = file.type.trim().toLowerCase();
+  if (type === 'image/jpeg' || type === 'image/jpg' || type === 'image/pjpeg') return 'image/jpeg';
+  if (type === 'image/png' || type === 'image/x-png') return 'image/png';
+  if (type === 'image/webp') return 'image/webp';
+  if (!type || type === 'application/octet-stream' || type === 'binary/octet-stream') {
+    if (/\.jpe?g$/i.test(file.name)) return 'image/jpeg';
+    if (/\.png$/i.test(file.name)) return 'image/png';
+    if (/\.webp$/i.test(file.name)) return 'image/webp';
+  }
+  return null;
+}
+
 /** The output format that matches the input file. Unknown formats become PNG. */
-export function sameFormatMime(file: File): OutputMime {
-  if (file.type === 'image/jpeg') return 'image/jpeg';
-  if (file.type === 'image/webp') return 'image/webp';
-  return 'image/png';
+export function sameFormatMime(file: Pick<File, 'type' | 'name'>): OutputMime {
+  return knownImageMime(file) ?? 'image/png';
 }
 
 export function loadImage(file: File): Promise<{ img: HTMLImageElement; release: () => void }> {
@@ -116,20 +128,27 @@ export async function forgeImage(
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new ForgeImageError('เบราว์เซอร์ไม่รองรับ Canvas');
+    try {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new ForgeImageError('เบราว์เซอร์ไม่รองรับ Canvas');
 
-    // JPG has no transparency, so paint white first (otherwise it turns black).
-    if (options.mime === 'image/jpeg') {
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, width, height);
+      // JPG has no transparency, so paint white first (otherwise it turns black).
+      if (options.mime === 'image/jpeg') {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
+      }
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, width, height);
+
+      const blob = await canvasToBlob(canvas, options.mime, options.quality);
+      return { blob, width, height, sourceWidth, sourceHeight };
+    } finally {
+      // Free the canvas backing store right away instead of waiting for GC;
+      // batches of large images can otherwise keep a lot of memory allocated.
+      canvas.width = 0;
+      canvas.height = 0;
     }
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, 0, 0, width, height);
-
-    const blob = await canvasToBlob(canvas, options.mime, options.quality);
-    return { blob, width, height, sourceWidth, sourceHeight };
   } finally {
     release();
   }

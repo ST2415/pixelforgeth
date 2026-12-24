@@ -153,3 +153,8 @@ export const TOOLS_LIST: ToolItem[] = [
     badgeText: '100% READY',
   },
 ];
+
+/** Looks up a tool by its stable registry id. */
+export function getToolById(id: string): ToolItem | undefined {
+  return TOOLS_LIST.find((tool) => tool.id === id);
+}

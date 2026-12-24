@@ -2,7 +2,7 @@
 // (IFD0 tag 0x8825 is the pointer to the GPS block.)
 
 export async function hasExifGps(file: File): Promise<boolean> {
-  if (file.type !== 'image/jpeg') return false;
+  if (!/^image\/(?:jpe?g|pjpeg)$/i.test(file.type)) return false;
 
   try {
     const buffer = await file.slice(0, 256 * 1024).arrayBuffer();

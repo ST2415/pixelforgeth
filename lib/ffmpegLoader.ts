@@ -3,7 +3,14 @@
 import { FFmpeg } from '@ffmpeg/ffmpeg';
 import type { FFFSType } from '@ffmpeg/ffmpeg';
 import { getAssetManifest } from '@/lib/assetManifest';
+import {
+  FfmpegEngineError,
+  explainEngineError,
+  explainMemoryError,
+} from '@/lib/ffmpegErrors';
 import { formatClock, formatDuration } from '@/lib/timeFormat';
+
+export { FfmpegEngineError, explainEngineError, explainMemoryError };
 
 export { formatDuration };
 
@@ -98,16 +105,6 @@ function workerUrl(base: string): string {
   return new URL(`${base}/worker.js`, window.location.origin).href;
 }
 
-/** The engine could not start. `missing` lists files that were not found on the server. */
-export class FfmpegEngineError extends Error {
-  missing: string[];
-  constructor(message: string, missing: string[] = []) {
-    super(message);
-    this.name = 'FfmpegEngineError';
-    this.missing = missing;
-  }
-}
-
 const ENGINE_LOAD_TIMEOUT_MS = 120_000;
 // The worker is always loaded from this site, so these files must exist under the resolved asset base.
 function workerFiles(base: string): string[] {
@@ -182,15 +179,6 @@ async function loadEngine(ffmpeg: FFmpeg, onStatus?: (text: string) => void) {
     `${ffmpegBase}/ffmpeg-core.js`,
     `${ffmpegBase}/ffmpeg-core.wasm`,
   ]);
-}
-
-/** A clear Thai message when the engine could not start, otherwise null. */
-export function explainEngineError(err: unknown): string | null {
-  if (!(err instanceof FfmpegEngineError)) return null;
-  if (err.missing.length > 0) {
-    return `ไม่พบไฟล์เอนจินวิดีโอบนเซิร์ฟเวอร์: ${err.missing.join(', ')} — รัน npm install (หรือ npm run postinstall) เพื่อคัดลอกไฟล์ แล้วรีสตาร์ต dev server จากนั้นรีเฟรชหน้านี้`;
-  }
-  return 'เอนจิน FFmpeg เริ่มทำงานไม่สำเร็จภายใน 2 นาที ตรวจสอบว่ามีไฟล์ใต้ public/ffmpeg/<hash> และ public/asset-manifest.json ครบ แล้วรีเฟรชหน้าและลองใหม่';
 }
 
 /** One shared FFmpeg for the whole site. The engine downloads only once. */
@@ -309,21 +297,10 @@ export async function mountInputFile(
   };
 }
 
-/** A clear Thai message when FFmpeg ran out of browser memory, otherwise null. */
-export function explainMemoryError(log: string, err?: unknown): string | null {
-  const text = `${log}\n${err instanceof Error ? `${err.name} ${err.message}` : ''}`;
-  if (/out of memory|cannot enlarge memory|memory access out of bounds|RangeError|Array buffer allocation failed|OOM/i.test(text)) {
-    return 'หน่วยความจำของเบราว์เซอร์ไม่พอสำหรับไฟล์ผลลัพธ์ (เอนจินเก็บไฟล์ผลลัพธ์ไว้ใน RAM ได้ราว 1.5-2GB ส่วนไฟล์ต้นฉบับใหญ่แค่ไหนก็ได้) ลองตัดให้สั้นลง ลดความกว้างวิดีโอ หรือเพิ่มค่า CRF แล้วลองใหม่';
-  }
-  return null;
-}
-
 /** True when the error only means the user pressed Cancel (FFmpeg.terminate or a canceled conversion). */
 export function isTerminatedError(err: unknown): boolean {
   return err instanceof Error && /terminate|cancel/i.test(`${err.name} ${err.message}`);
 }
-
-
 
 /** One line that shows FFmpeg is really working, e.g. "เฟรม 1,234 · 2.1 fps · ถึง 0:41 จาก 12:30 · 0.07×". */
 export function statsText(): string {
