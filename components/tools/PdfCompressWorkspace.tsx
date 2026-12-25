@@ -18,6 +18,7 @@ import {
 } from '@/lib/inputLimits';
 import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
 import { ENCRYPTED_PDF_MESSAGE, isEncryptedPdfError } from '@/lib/pdfErrors';
+import { PDF_ACCEPT, isPdfFile } from '@/lib/fileTypes';
 import { useUnmountRef } from '@/components/tools/useUnmountRef';
 
 type PdfCompressMode = 'rasterize' | 'structure';
@@ -38,11 +39,21 @@ class PdfCancelledError extends Error {
   }
 }
 
-async function compressPdfStructureOnly(file: File): Promise<ForgedLootItem> {
+function throwIfPdfCancelled(signal?: AbortSignal) {
+  if (signal?.aborted) throw new PdfCancelledError();
+}
+
+async function compressPdfStructureOnly(
+  file: File,
+  signal?: AbortSignal
+): Promise<ForgedLootItem> {
+  throwIfPdfCancelled(signal);
   const arrayBuffer = await file.arrayBuffer();
+  throwIfPdfCancelled(signal);
   // Encrypted PDFs are rejected: pdf-lib cannot decrypt them, and ignoring the
   // encryption flag would save a corrupted file.
   const pdfDoc = await PDFDocument.load(arrayBuffer);
+  throwIfPdfCancelled(signal);
 
   // ล้าง Metadata ส่วนเกินเพื่อลดขนาดไฟล์โครงสร้าง
   pdfDoc.setTitle('');
@@ -51,8 +62,9 @@ async function compressPdfStructureOnly(file: File): Promise<ForgedLootItem> {
   pdfDoc.setKeywords([]);
   pdfDoc.setProducer('PIXELFORGETH');
   pdfDoc.setCreator('PIXELFORGETH');
-  
+
   const bytes = await pdfDoc.save({ useObjectStreams: true });
+  throwIfPdfCancelled(signal);
   const blob = new Blob([new Uint8Array(bytes)], { type: 'application/pdf' });
   const baseName = file.name.replace(/\.pdf$/i, '');
 
@@ -63,6 +75,7 @@ async function compressPdfStructureOnly(file: File): Promise<ForgedLootItem> {
     originalSize: file.size,
     outputSize: blob.size,
     blob,
+    note: 'คงข้อความเดิมและล้าง Metadata แล้ว',
   };
 }
 
@@ -261,25 +274,35 @@ async function compressPdfByRasterizing(
  * A PDF made of page pictures can end up bigger than the original (for example,
  * a text-only document). In that case we try the light mode, and if that does not
  * help either we keep the original file, so the result is never worse than the input.
+ * Structure mode does not call this: the user explicitly asked to strip metadata, so
+ * its output is kept even when it is not smaller.
  */
-async function keepSmallest(file: File, forged: ForgedLootItem): Promise<ForgedLootItem> {
+async function keepSmallest(
+  file: File,
+  forged: ForgedLootItem,
+  signal?: AbortSignal
+): Promise<ForgedLootItem> {
   if (forged.outputSize < file.size) return forged;
 
+  throwIfPdfCancelled(signal);
   try {
-    const light = await compressPdfStructureOnly(file);
+    const light = await compressPdfStructureOnly(file, signal);
+    throwIfPdfCancelled(signal);
     if (light.outputSize < file.size) {
       return { ...light, note: 'ไฟล์ข้อความย่อเป็นภาพแล้วไม่เล็กลง จึงใช้โหมดคงข้อความแทน' };
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof PdfCancelledError || signal?.aborted) throw new PdfCancelledError();
     // fall through to the original file
   }
 
+  throwIfPdfCancelled(signal);
   return {
     ...forged,
     outputName: file.name,
     outputSize: file.size,
     blob: file,
-    note: 'ไฟล์นี้เล็กที่สุดแล้ว จึงคงไฟล์เดิมไว้ให้',
+    note: 'ไฟล์นี้เล็กที่สุดแล้ว จึงคงไฟล์เดิมไว้ให้ (ไม่ได้ล้าง Metadata)',
   };
 }
 
@@ -307,9 +330,7 @@ export function PdfCompressWorkspace() {
   const { playClick, playHammer, playLevelUp } = useSound();
 
   const handleFilesSelected = (incoming: File[]) => {
-    const pdfs = incoming.filter(
-      (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
-    );
+    const pdfs = incoming.filter(isPdfFile);
     const skipped = incoming.length - pdfs.length;
     const { accepted, messages } = partitionByInputLimit(pdfs, 'pdf');
     const limited = partitionByBatchLimit(accepted, files.length, 'pdf');
@@ -319,6 +340,10 @@ export function PdfCompressWorkspace() {
       ...(limited.message ? [limited.message] : []),
     ]);
     setFiles((prev) => [...prev, ...limited.accepted]);
+    setLootItems([]);
+    setFailedNames([]);
+    setEncryptedNames([]);
+    setEngineFailed(false);
   };
 
   const handleStartCrafting = async () => {
@@ -352,7 +377,7 @@ export function PdfCompressWorkspace() {
       try {
         const forged =
           mode === 'structure'
-            ? await compressPdfStructureOnly(file)
+            ? await compressPdfStructureOnly(file, controller.signal)
             : await compressPdfByRasterizing(
                 file,
                 quality,
@@ -369,7 +394,10 @@ export function PdfCompressWorkspace() {
           break;
         }
 
-        const best = await keepSmallest(file, forged);
+        const best =
+          mode === 'structure'
+            ? forged
+            : await keepSmallest(file, forged, controller.signal);
         if (aborted()) {
           cancelled = true;
           break;
@@ -428,12 +456,19 @@ export function PdfCompressWorkspace() {
       <ToolHeader toolId="pdf-compress" />
 
       <PixelDropzone
-        accept="application/pdf,.pdf"
+        accept={PDF_ACCEPT}
         acceptLabel={`PDF (สูงสุด ${MAX_PDF_LABEL}/ไฟล์ • ${maxBatchFilesLabel('pdf')})`}
         files={files}
         disabled={isCrafting}
         onFilesSelected={handleFilesSelected}
-        onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
+        onRemoveFile={(idx) => {
+          setFiles((prev) => prev.filter((_, i) => i !== idx));
+          setLootItems([]);
+          setFailedNames([]);
+          setEncryptedNames([]);
+          setEngineFailed(false);
+          setInputErrors([]);
+        }}
         onClearAll={() => {
           setFiles([]);
           setLootItems([]);

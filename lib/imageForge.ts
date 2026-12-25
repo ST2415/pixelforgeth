@@ -25,13 +25,16 @@ export function fileExt(fileName: string): string {
   return match ? match[1] : '';
 }
 
+const GENERIC_BINARY_MIMES = new Set(['', 'application/octet-stream', 'binary/octet-stream']);
+const IMAGE_FILE_EXT_RE = /\.(jpe?g|png|webp|gif|bmp|avif|svg|tiff?|heic|heif)$/i;
+
 /** The image format we can write, if the input is a known JPG/PNG/WebP; otherwise null. */
 export function knownImageMime(file: Pick<File, 'type' | 'name'>): OutputMime | null {
   const type = file.type.trim().toLowerCase();
   if (type === 'image/jpeg' || type === 'image/jpg' || type === 'image/pjpeg') return 'image/jpeg';
   if (type === 'image/png' || type === 'image/x-png') return 'image/png';
   if (type === 'image/webp') return 'image/webp';
-  if (!type || type === 'application/octet-stream' || type === 'binary/octet-stream') {
+  if (GENERIC_BINARY_MIMES.has(type)) {
     if (/\.jpe?g$/i.test(file.name)) return 'image/jpeg';
     if (/\.png$/i.test(file.name)) return 'image/png';
     if (/\.webp$/i.test(file.name)) return 'image/webp';
@@ -39,9 +42,48 @@ export function knownImageMime(file: Pick<File, 'type' | 'name'>): OutputMime | 
   return null;
 }
 
+/** True for any browser image type, including files whose MIME type is missing or generic. */
+export function isImageFile(file: Pick<File, 'type' | 'name'>): boolean {
+  const type = file.type.trim().toLowerCase();
+  if (type.startsWith('image/')) return true;
+  return GENERIC_BINARY_MIMES.has(type) && IMAGE_FILE_EXT_RE.test(file.name);
+}
+
+/** True for the JPG/PNG/WebP inputs whose format Compress can keep unchanged. */
+export function isSupportedImageFile(file: Pick<File, 'type' | 'name'>): boolean {
+  return knownImageMime(file) !== null;
+}
+
 /** The output format that matches the input file. Unknown formats become PNG. */
 export function sameFormatMime(file: Pick<File, 'type' | 'name'>): OutputMime {
   return knownImageMime(file) ?? 'image/png';
+}
+
+/** A short source-format label for notes, for example JPG, GIF or SVG. */
+export function imageFormatLabel(file: Pick<File, 'type' | 'name'>): string {
+  const known = knownImageMime(file);
+  if (known) return MIME_LABEL[known];
+  const type = file.type.trim().toLowerCase();
+  if (type.startsWith('image/')) {
+    const subtype = type.slice('image/'.length).split('+')[0];
+    if (subtype) return subtype.toUpperCase();
+  }
+  const ext = fileExt(file.name);
+  return ext ? ext.toUpperCase() : 'IMAGE';
+}
+
+/** Shared limit check for result dimensions used by Canvas output and the resize preview. */
+export function imageDimensionsError(width: number, height: number): string | null {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width < 1 || height < 1) {
+    return 'ขนาดผลลัพธ์ไม่ถูกต้อง กรุณาตรวจสอบค่าความกว้างและความสูง';
+  }
+  if (width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE) {
+    return `ขนาดผลลัพธ์ ${width}×${height}px ใหญ่เกินไป (สูงสุด ${MAX_IMAGE_SIDE}px ต่อด้าน)`;
+  }
+  if (width * height > MAX_CANVAS_PIXELS) {
+    return `ขนาดผลลัพธ์ ${width}×${height}px (${(width * height).toLocaleString('en-US')} พิกเซล) เกินขีดจำกัด ${MAX_CANVAS_PIXELS_LABEL} ลองลดขนาดภาพลงก่อน`;
+  }
+  return null;
 }
 
 export function loadImage(file: File): Promise<{ img: HTMLImageElement; release: () => void }> {
@@ -111,22 +153,14 @@ export async function forgeImage(
       ? options.resolveSize(sourceWidth, sourceHeight)
       : { width: sourceWidth, height: sourceHeight };
 
+    if (!Number.isFinite(target.width) || !Number.isFinite(target.height)) {
+      throw new ForgeImageError('ขนาดผลลัพธ์ไม่ถูกต้อง กรุณาตรวจสอบค่าความกว้างและความสูง');
+    }
     const width = Math.max(1, Math.round(target.width));
     const height = Math.max(1, Math.round(target.height));
 
-    if (!Number.isFinite(width) || !Number.isFinite(height)) {
-      throw new ForgeImageError('ขนาดผลลัพธ์ไม่ถูกต้อง กรุณาตรวจสอบค่าความกว้างและความสูง');
-    }
-    if (width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE) {
-      throw new ForgeImageError(
-        `ขนาดผลลัพธ์ ${width}×${height}px ใหญ่เกินไป (สูงสุด ${MAX_IMAGE_SIDE}px ต่อด้าน)`
-      );
-    }
-    if (width * height > MAX_CANVAS_PIXELS) {
-      throw new ForgeImageError(
-        `ขนาดผลลัพธ์ ${width}×${height}px (${(width * height).toLocaleString('en-US')} พิกเซล) เกินขีดจำกัด ${MAX_CANVAS_PIXELS_LABEL} ลองลดขนาดภาพลงก่อน`
-      );
-    }
+    const limitError = imageDimensionsError(width, height);
+    if (limitError) throw new ForgeImageError(limitError);
 
     const canvas = document.createElement('canvas');
     canvas.width = width;

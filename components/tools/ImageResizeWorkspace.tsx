@@ -15,11 +15,12 @@ import {
   OutputMime,
   baseName,
   forgeImage,
+  imageDimensionsError,
+  isImageFile,
   readImageSize,
   sameFormatMime,
 } from '@/lib/imageForge';
 import {
-  MAX_CANVAS_PIXELS,
   MAX_CANVAS_PIXELS_LABEL,
   MAX_IMAGE_LABEL,
   MAX_IMAGE_SIDE,
@@ -46,7 +47,10 @@ export function ImageResizeWorkspace() {
   const [maxWidthText, setMaxWidthText] = useState<string>('1920');
   const [maxHeightText, setMaxHeightText] = useState<string>('');
   const [allowUpscale, setAllowUpscale] = useState<boolean>(false);
-  const [firstSize, setFirstSize] = useState<{ width: number; height: number } | null>(null);
+  const [firstMeta, setFirstMeta] = useState<{
+    file: File;
+    size: { width: number; height: number } | null;
+  } | null>(null);
   const [unchangedCount, setUnchangedCount] = useState(0);
   const [percent, setPercent] = useState<number>(50);
   const [exactWidthText, setExactWidthText] = useState<string>('800');
@@ -70,7 +74,7 @@ export function ImageResizeWorkspace() {
   }, [lootItems]);
 
   const handleFilesSelected = (incoming: File[]) => {
-    const images = incoming.filter((f) => f.type.startsWith('image/'));
+    const images = incoming.filter(isImageFile);
     const skipped = incoming.length - images.length;
     const { accepted, messages } = partitionByInputLimit(images, 'image');
     const limited = partitionByBatchLimit(accepted, files.length, 'image');
@@ -80,6 +84,9 @@ export function ImageResizeWorkspace() {
       ...(limited.message ? [limited.message] : []),
     ]);
     setFiles((prev) => [...prev, ...limited.accepted]);
+    setLootItems([]);
+    setGpsCleaned(0);
+    setUnchangedCount(0);
   };
 
   const toInt = (text: string) => {
@@ -92,18 +99,22 @@ export function ImageResizeWorkspace() {
   const exactHeight = toInt(exactHeightText);
 
   // Read the size of the first image so we can show a live preview of the result.
+  const firstFile = files[0];
   useEffect(() => {
     let alive = true;
-    if (files[0]) {
-      readImageSize(files[0]).then((size) => alive && setFirstSize(size));
+    if (firstFile) {
+      readImageSize(firstFile).then((size) => {
+        if (alive) setFirstMeta({ file: firstFile, size });
+      });
     }
     return () => {
       alive = false;
     };
-  }, [files]);
+  }, [firstFile]);
 
-  // No files means no preview, even if the previous size is still in state.
-  const activeFirstSize = files.length > 0 ? firstSize : null;
+  // Only show a preview when the dimensions belong to the current first file.
+  const activeFirstSize =
+    firstFile && firstMeta && firstMeta.file === firstFile ? firstMeta.size : null;
 
   const resolveSize = (w: number, h: number) => {
     if (mode === 'percent') {
@@ -130,12 +141,7 @@ export function ImageResizeWorkspace() {
     }
     if (mode === 'exact') {
       if (exactWidth < 1 || exactHeight < 1) return 'ความกว้างและความสูงต้องมากกว่า 0';
-      if (exactWidth > MAX_IMAGE_SIDE || exactHeight > MAX_IMAGE_SIDE) {
-        return `ความกว้างและความสูงต้องไม่เกิน ${MAX_IMAGE_SIDE}px ต่อด้าน`;
-      }
-      if (exactWidth * exactHeight > MAX_CANVAS_PIXELS) {
-        return `ขนาดผลลัพธ์ ${exactWidth}×${exactHeight}px เกินขีดจำกัด ${MAX_CANVAS_PIXELS_LABEL}`;
-      }
+      return imageDimensionsError(exactWidth, exactHeight);
     }
     return null;
   };
@@ -234,20 +240,27 @@ export function ImageResizeWorkspace() {
       <ToolHeader toolId="image-resize" />
 
       <PixelDropzone
-        accept="image/*"
+        accept="image/*,.jpg,.jpeg,.png,.webp"
         acceptLabel={`JPG, PNG, WebP (สูงสุด ${MAX_IMAGE_LABEL}/ไฟล์ • ${maxBatchFilesLabel('image')})`}
         files={files}
         disabled={isCrafting}
         onFilesSelected={handleFilesSelected}
         onRemoveFile={(idx) => {
-          if (idx === 0) setFirstSize(null);
+          // Do not clear firstMeta here: if the same File object becomes first again,
+          // the effect keyed on the first file will not rerun.
           setFiles((prev) => prev.filter((_, i) => i !== idx));
+          setLootItems([]);
+          setErrors([]);
+          setGpsCleaned(0);
+          setUnchangedCount(0);
         }}
         onClearAll={() => {
           setFiles([]);
-          setFirstSize(null);
+          setFirstMeta(null);
           setLootItems([]);
           setErrors([]);
+          setGpsCleaned(0);
+          setUnchangedCount(0);
         }}
         accentColor="#42a5f5"
       />
@@ -288,16 +301,29 @@ export function ImageResizeWorkspace() {
                 const t = validate() ? null : resolveSize(activeFirstSize.width, activeFirstSize.height);
                 const w = t ? Math.max(1, Math.round(t.width)) : null;
                 const h = t ? Math.max(1, Math.round(t.height)) : null;
-                const same = w === activeFirstSize.width && h === activeFirstSize.height;
+                const limitProblem = w !== null && h !== null ? imageDimensionsError(w, h) : null;
+                const same =
+                  !limitProblem && w === activeFirstSize.width && h === activeFirstSize.height;
                 return (
                   <>
                     ภาพแรก <strong>{activeFirstSize.width}×{activeFirstSize.height}px</strong>
-                    {w && h && (
+                    {w !== null && h !== null && (
                       <>
-                        {' '}→ ผลลัพธ์ <strong className={same ? 'text-[#ffd780]' : 'text-[#99ff88]'}>{w}×{h}px</strong>
+                        {' '}
+                        → ผลลัพธ์{' '}
+                        <strong
+                          className={
+                            limitProblem ? 'text-[#ff8a4c]' : same ? 'text-[#ffd780]' : 'text-[#99ff88]'
+                          }
+                        >
+                          {w}×{h}px
+                        </strong>
                       </>
                     )}
-                    {same && (
+                    {limitProblem && (
+                      <span className="block text-[11px] text-[#ff8a4c] mt-1">⚠️ {limitProblem}</span>
+                    )}
+                    {same && !limitProblem && (
                       <span className="block text-[11px] text-[#ffd780] mt-1">
                         ⚠️ ค่าที่ตั้งไว้ไม่ทำให้ภาพเปลี่ยนขนาด ลองลดค่าลง หรือติ๊ก &quot;ขยายภาพได้&quot; / ใช้โหมดตามเปอร์เซ็นต์
                       </span>
