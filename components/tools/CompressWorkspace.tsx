@@ -106,21 +106,16 @@ export function CompressWorkspace() {
           height: forgedImage.height,
         };
         const keepsFormat = outputFormat === 'original' && sourceMime !== null;
+        const notSmaller = keepsFormat && maxWidth === 0 && forged.outputSize >= file.size;
 
-        if (keepsFormat && maxWidth === 0 && forged.outputSize >= file.size) {
-          // Already well compressed: hand back the original so we never make it bigger.
-          if (forged.previewUrl) URL.revokeObjectURL(forged.previewUrl);
-          results.push({
-            ...forged,
-            outputName: file.name,
-            outputSize: file.size,
-            blob: file,
-            previewUrl: URL.createObjectURL(file),
-            note: 'ไฟล์นี้บีบอัดมาดีอยู่แล้ว จึงคงไฟล์เดิมไว้ให้',
-          });
-        } else {
-          results.push(forged);
-        }
+        // Always return the fresh canvas output: handing back the original file
+        // would keep its EXIF/GPS metadata, which this tool promises to strip.
+        results.push({
+          ...forged,
+          note: notSmaller
+            ? 'ไฟล์นี้บีบอัดมาดีอยู่แล้ว จึงคงคุณภาพเดิมไว้ให้ (ล้าง EXIF/GPS/Metadata แล้ว)'
+            : undefined,
+        });
         playHammer();
       } catch (err) {
         if (abortIfUnmounted()) return;

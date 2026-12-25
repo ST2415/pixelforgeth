@@ -132,6 +132,8 @@ export function PixelDropzone({
           accept={accept}
           multiple={multiple}
           disabled={disabled}
+          aria-label={`เลือกไฟล์ (${acceptLabel})`}
+          tabIndex={-1}
           onChange={handleInputChange}
           className="hidden"
         />

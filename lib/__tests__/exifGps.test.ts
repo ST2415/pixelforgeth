@@ -92,9 +92,24 @@ describe('hasExifGps', () => {
     await expect(hasExifGps(mockFile(damaged))).resolves.toBe(false);
   });
 
+  it('returns false for non-JPEG files without a JPEG extension', async () => {
+    const bytes = jpegWith([exifSegment(tiffWithTags([0x8825]))]);
+    await expect(hasExifGps(mockFile(bytes, 'image/png', 'photo.png'))).resolves.toBe(false);
+    await expect(hasExifGps(mockFile(bytes, 'application/pdf', 'photo.pdf'))).resolves.toBe(false);
+  });
+
   it('recognizes JPEG by extension when the MIME type is missing', async () => {
     const bytes = jpegWith([exifSegment(tiffWithTags([0x8825]))]);
     await expect(hasExifGps(mockFile(bytes, '', 'PHOTO.JPG'))).resolves.toBe(true);
-    await expect(hasExifGps(mockFile(bytes, 'image/png', 'photo.png'))).resolves.toBe(false);
+    await expect(hasExifGps(mockFile(bytes, 'application/octet-stream', 'photo.jpeg'))).resolves.toBe(true);
+  });
+
+  it('returns false for truncated TIFF directories and invalid byte order', async () => {
+    const truncatedIfd = jpegWith([
+      exifSegment([0x49, 0x49, 42, 0, 8, 0, 0, 0, 0xff, 0xff]),
+    ]);
+    const badOrder = jpegWith([exifSegment([0x00, 0x00, 42, 0, 8, 0, 0, 0])]);
+    await expect(hasExifGps(mockFile(truncatedIfd))).resolves.toBe(false);
+    await expect(hasExifGps(mockFile(badOrder))).resolves.toBe(false);
   });
 });

@@ -6,6 +6,8 @@ describe('formatBytes', () => {
     expect(formatBytes(0)).toBe('0 B');
     expect(formatBytes(1024)).toBe('1 KB');
     expect(formatBytes(1572864)).toBe('1.5 MB');
+    expect(formatBytes(1024 ** 3)).toBe('1 GB');
+    expect(formatBytes(1024 ** 4)).toBe('1 TB');
   });
 
   it('supports a custom precision', () => {

@@ -18,12 +18,31 @@ describe('parseSave', () => {
   it('falls back to an empty save for missing or invalid JSON', () => {
     expect(parseSave(null)).toEqual(EMPTY_SAVE);
     expect(parseSave('{not json')).toEqual(EMPTY_SAVE);
+    expect(parseSave('null')).toEqual(EMPTY_SAVE);
+    expect(parseSave('[]')).toEqual(EMPTY_SAVE);
+  });
+
+  it('ignores junk field types and only trusts boolean true for secret', () => {
+    expect(
+      parseSave('{"xp":"999","forged":null,"bytesSaved":true,"secret":"true"}')
+    ).toEqual({ xp: 0, forged: 0, bytesSaved: 0, secret: false });
+    expect(parseSave('{"xp":1e309,"forged":-1,"bytesSaved":0.9}')).toEqual({
+      xp: 0,
+      forged: 0,
+      bytesSaved: 0,
+      secret: false,
+    });
   });
 });
 
 describe('level info', () => {
   it('computes levels and XP thresholds', () => {
+    // XP curve: level N starts at 40 * (N - 1)^2.
     expect(xpForLevel(1)).toBe(0);
+    expect(xpForLevel(2)).toBe(40);
+    expect(xpForLevel(3)).toBe(160);
+    expect(xpForLevel(4)).toBe(360);
+    expect(xpForLevel(0)).toBe(0);
     expect(getLevelInfo(0).level).toBe(1);
     expect(getLevelInfo(40)).toMatchObject({
       level: 2,
