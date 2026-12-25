@@ -16,7 +16,7 @@ export function explainEngineError(err: unknown): string | null {
   if (err.missing.length > 0) {
     return `ไม่พบไฟล์เอนจินวิดีโอบนเซิร์ฟเวอร์: ${err.missing.join(', ')} — รัน npm install (หรือ npm run postinstall) เพื่อคัดลอกไฟล์ แล้วรีสตาร์ต dev server จากนั้นรีเฟรชหน้านี้`;
   }
-  return 'เอนจิน FFmpeg เริ่มทำงานไม่สำเร็จภายใน 2 นาที ตรวจสอบว่ามีไฟล์ใต้ public/ffmpeg/<hash> และ public/asset-manifest.json ครบ แล้วรีเฟรชหน้าและลองใหม่';
+  return 'เอนจิน FFmpeg เริ่มทำงานไม่สำเร็จ (อาจดาวน์โหลดไฟล์ไม่ครบ เบราว์เซอร์ไม่รองรับ WebAssembly หรือใช้เวลานานเกิน 2 นาที) ตรวจสอบการเชื่อมต่อและไฟล์ใต้ public/ffmpeg/<hash> กับ public/asset-manifest.json แล้วรีเฟรชหน้าและลองใหม่';
 }
 
 /** Reads an unknown thrown value as text for error classification. */

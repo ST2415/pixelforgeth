@@ -15,6 +15,8 @@ import {
   baseName,
   fileExt,
   forgeImage,
+  imageFormatLabel,
+  isImageFile,
 } from '@/lib/imageForge';
 import {
   MAX_CANVAS_PIXELS_LABEL,
@@ -47,7 +49,7 @@ export function ImageConvertWorkspace() {
   }, [lootItems]);
 
   const handleFilesSelected = (incoming: File[]) => {
-    const images = incoming.filter((f) => f.type.startsWith('image/'));
+    const images = incoming.filter(isImageFile);
     const skipped = incoming.length - images.length;
     const { accepted, messages } = partitionByInputLimit(images, 'image');
     const limited = partitionByBatchLimit(accepted, files.length, 'image');
@@ -57,6 +59,7 @@ export function ImageConvertWorkspace() {
       ...(limited.message ? [limited.message] : []),
     ]);
     setFiles((prev) => [...prev, ...limited.accepted]);
+    setLootItems([]);
   };
 
   const handleStart = async () => {
@@ -95,7 +98,7 @@ export function ImageConvertWorkspace() {
           previewUrl: URL.createObjectURL(forged.blob),
           width: forged.width,
           height: forged.height,
-          note: `${file.type.replace('image/', '').toUpperCase()} → ${MIME_LABEL[target]}`,
+          note: `${imageFormatLabel(file)} → ${MIME_LABEL[target]}`,
         });
         playHammer();
       } catch (err) {
@@ -120,12 +123,16 @@ export function ImageConvertWorkspace() {
       <ToolHeader toolId="image-convert" />
 
       <PixelDropzone
-        accept="image/*"
+        accept="image/*,.jpg,.jpeg,.png,.webp,.gif,.bmp,.avif,.svg"
         acceptLabel={`JPG, PNG, WebP, GIF, BMP (สูงสุด ${MAX_IMAGE_LABEL}/ไฟล์ • ${maxBatchFilesLabel('image')})`}
         files={files}
         disabled={isCrafting}
         onFilesSelected={handleFilesSelected}
-        onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
+        onRemoveFile={(idx) => {
+          setFiles((prev) => prev.filter((_, i) => i !== idx));
+          setLootItems([]);
+          setErrors([]);
+        }}
         onClearAll={() => {
           setFiles([]);
           setLootItems([]);

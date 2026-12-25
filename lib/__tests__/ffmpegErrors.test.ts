@@ -43,6 +43,13 @@ describe('explainFfmpegFailure', () => {
     );
   });
 
+  it('reports engine startup failures separately from missing files', () => {
+    const message = explainFfmpegFailure('', new FfmpegEngineError('FFmpeg engine could not start'));
+
+    expect(message).toContain('เริ่มทำงานไม่สำเร็จ');
+    expect(message).not.toContain('npm install');
+  });
+
   it('uses the provided fallback when nothing matches', () => {
     expect(explainFfmpegFailure('something unusual', undefined, { fallback: 'ลองใหม่' })).toBe(
       'ลองใหม่'

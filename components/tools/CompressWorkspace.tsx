@@ -8,7 +8,14 @@ import { ForgeResults } from '@/components/ui/ForgeResults';
 import { ToolHeader } from '@/components/ui/ToolHeader';
 import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
-import { MIME_EXT, OutputMime, baseName, forgeImage, knownImageMime } from '@/lib/imageForge';
+import {
+  MIME_EXT,
+  OutputMime,
+  baseName,
+  forgeImage,
+  isSupportedImageFile,
+  knownImageMime,
+} from '@/lib/imageForge';
 import {
   MAX_CANVAS_PIXELS_LABEL,
   MAX_IMAGE_LABEL,
@@ -42,16 +49,18 @@ export function CompressWorkspace() {
   }, [lootItems]);
 
   const handleFilesSelected = (incoming: File[]) => {
-    const images = incoming.filter((f) => f.type.startsWith('image/'));
+    const images = incoming.filter(isSupportedImageFile);
     const skipped = incoming.length - images.length;
     const { accepted, messages } = partitionByInputLimit(images, 'image');
     const limited = partitionByBatchLimit(accepted, files.length, 'image');
     setInputErrors([
-      ...(skipped > 0 ? [`ข้าม ${skipped} ไฟล์ที่ไม่ใช่รูปภาพ`] : []),
+      ...(skipped > 0 ? [`ข้าม ${skipped} ไฟล์ที่ไม่รองรับ (รองรับเฉพาะ JPG, PNG, WebP)`] : []),
       ...messages,
       ...(limited.message ? [limited.message] : []),
     ]);
     setFiles((prev) => [...prev, ...limited.accepted]);
+    setLootItems([]);
+    setFailedNames([]);
   };
 
   const handleStartCrafting = async () => {
@@ -140,12 +149,17 @@ export function CompressWorkspace() {
 
       {/* กล่องเตาหลอมลากวางไฟล์ */}
       <PixelDropzone
-        accept="image/jpeg,image/png,image/webp"
+        accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
         acceptLabel={`JPG, PNG, WebP (สูงสุด ${MAX_IMAGE_LABEL}/ไฟล์ • ${maxBatchFilesLabel('image')})`}
         files={files}
         disabled={isCrafting}
         onFilesSelected={handleFilesSelected}
-        onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
+        onRemoveFile={(idx) => {
+          setFiles((prev) => prev.filter((_, i) => i !== idx));
+          setLootItems([]);
+          setFailedNames([]);
+          setInputErrors([]);
+        }}
         onClearAll={() => {
           setFiles([]);
           setLootItems([]);
