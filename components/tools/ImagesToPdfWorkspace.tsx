@@ -9,9 +9,10 @@ import { ForgeResults } from '@/components/ui/ForgeResults';
 import { ToolHeader } from '@/components/ui/ToolHeader';
 import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
-import { forgeImage, sameFormatMime, type OutputMime } from '@/lib/imageForge';
+import { forgeImage, isImageFile, sameFormatMime, type OutputMime } from '@/lib/imageForge';
 import { MAX_CANVAS_PIXELS_LABEL, MAX_IMAGE_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
 import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
+import { PDF_MAX_PAGE_SIDE, fitImagePageSize } from '@/lib/pdfPageSize';
 import { useUnmountRef } from '@/components/tools/useUnmountRef';
 
 export function ImagesToPdfWorkspace() {
@@ -28,11 +29,12 @@ export function ImagesToPdfWorkspace() {
   const cancelledRef = useRef(false);
 
   const handleFilesSelected = (incoming: File[]) => {
-    const images = incoming.filter((f) => f.type.startsWith('image/'));
+    const images = incoming.filter(isImageFile);
     const skipped = incoming.length - images.length;
     const { accepted, messages } = partitionByInputLimit(images, 'image');
     const limited = partitionByBatchLimit(accepted, files.length, 'image');
     setErrorMsg(null);
+    setLootItem(null);
     setInputErrors([
       ...(skipped > 0 ? [`ข้าม ${skipped} ไฟล์ที่ไม่ใช่รูปภาพ`] : []),
       ...messages,
@@ -63,6 +65,7 @@ export function ImagesToPdfWorkspace() {
     try {
       const pdfDoc = await PDFDocument.create();
       let totalInputBytes = 0;
+      let scaledPages = 0;
       const failed: string[] = [];
 
       for (let i = 0; i < files.length; i++) {
@@ -84,12 +87,14 @@ export function ImagesToPdfWorkspace() {
               : await pdfDoc.embedJpg(bytes);
           if (stopIfCancelled()) return;
 
-          const page = pdfDoc.addPage([embedded.width, embedded.height]);
+          const pageSize = fitImagePageSize(embedded.width, embedded.height);
+          if (pageSize.scaled) scaledPages += 1;
+          const page = pdfDoc.addPage([pageSize.width, pageSize.height]);
           page.drawImage(embedded, {
             x: 0,
             y: 0,
-            width: embedded.width,
-            height: embedded.height,
+            width: pageSize.width,
+            height: pageSize.height,
           });
 
           totalInputBytes += file.size;
@@ -127,6 +132,10 @@ export function ImagesToPdfWorkspace() {
         originalSize: totalInputBytes,
         outputSize: blob.size,
         blob,
+        note:
+          scaledPages > 0
+            ? `ภาพขนาดใหญ่ ${scaledPages} ใบถูกย่อหน้ากระดาษให้ไม่เกิน ${PDF_MAX_PAGE_SIDE.toLocaleString('en-US')} pt`
+            : undefined,
       });
       if (failed.length > 0) {
         setErrorMsg(`ข้ามรูปภาพที่ไม่สำเร็จ ${failed.length} ไฟล์:\n${failed.join('\n')}`);
@@ -156,12 +165,17 @@ export function ImagesToPdfWorkspace() {
       </ToolNotice>
 
       <PixelDropzone
-        accept="image/jpeg,image/png,image/webp"
+        accept="image/*,.jpg,.jpeg,.png,.webp"
         acceptLabel={`JPG, PNG, WebP (สูงสุด ${MAX_IMAGE_LABEL}/ไฟล์ • ${maxBatchFilesLabel('image')})`}
         files={files}
         disabled={isCrafting}
         onFilesSelected={handleFilesSelected}
-        onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
+        onRemoveFile={(idx) => {
+          setFiles((prev) => prev.filter((_, i) => i !== idx));
+          setLootItem(null);
+          setErrorMsg(null);
+          setInputErrors([]);
+        }}
         onClearAll={() => {
           setFiles([]);
           setLootItem(null);
