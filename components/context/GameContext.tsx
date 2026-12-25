@@ -140,6 +140,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const awardedRef = useRef<Set<string>>(new Set());
   const toastIdRef = useRef(0);
   const timersRef = useRef<Set<number>>(new Set());
+  const levelUpTimersRef = useRef<Set<number>>(new Set());
 
   const schedule = useCallback((fn: () => void, ms: number) => {
     const id = window.setTimeout(() => {
@@ -149,11 +150,32 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     timersRef.current.add(id);
   }, []);
 
+  // A batch can cross several levels at once; keep one banner and one fanfare.
+  const clearLevelUpTimers = useCallback(() => {
+    levelUpTimersRef.current.forEach((id) => {
+      window.clearTimeout(id);
+      timersRef.current.delete(id);
+    });
+    levelUpTimersRef.current.clear();
+  }, []);
+
+  const scheduleLevelUp = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => {
+      timersRef.current.delete(id);
+      levelUpTimersRef.current.delete(id);
+      fn();
+    }, ms);
+    timersRef.current.add(id);
+    levelUpTimersRef.current.add(id);
+  }, []);
+
   useEffect(() => {
     const timers = timersRef.current;
+    const levelUpTimers = levelUpTimersRef.current;
     return () => {
       timers.forEach((t) => window.clearTimeout(t));
       timers.clear();
+      levelUpTimers.clear();
     };
   }, []);
 
@@ -172,12 +194,13 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       writeSaveSnapshot(next);
       const after = getLevelInfo(next.xp);
       if (after.level > before) {
+        clearLevelUpTimers();
         setLevelUp(after);
-        schedule(() => soundRef.current.playFanfare(), 450);
-        schedule(() => setLevelUp(null), 3200);
+        scheduleLevelUp(() => soundRef.current.playFanfare(), 450);
+        scheduleLevelUp(() => setLevelUp(null), 3200);
       }
     },
-    [schedule]
+    [clearLevelUpTimers, scheduleLevelUp]
   );
 
   const awardForge = useCallback(
