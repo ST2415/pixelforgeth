@@ -12,6 +12,7 @@ import { LargeVideoNotice } from '@/components/ui/LargeVideoNotice';
 import { formatClock } from '@/lib/timeFormat';
 import { MAX_VIDEO_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
 import { singleFileNotice } from '@/lib/limits';
+import { VIDEO_ACCEPT, isVideoFile } from '@/lib/fileTypes';
 import { TURBO_MAX_INPUT_BYTES, isTurboSupported, startTurboTranscode } from '@/lib/turboTranscode';
 import type { TurboJob } from '@/lib/turboTranscode';
 import { explainFfmpegFailure } from '@/lib/ffmpegErrors';
@@ -74,9 +75,7 @@ export function VideoTrimWorkspace() {
   }, []);
 
   const handleFilesSelected = (incoming: File[]) => {
-    const videos = incoming.filter(
-      (f) => f.type.startsWith('video/') || /\.(mp4|mov|mkv|webm|avi|m4v)$/i.test(f.name)
-    );
+    const videos = incoming.filter(isVideoFile);
     const skipped = incoming.length - videos.length;
     const { accepted, messages } = partitionByInputLimit(videos, 'video');
     const notices = [
@@ -294,13 +293,17 @@ export function VideoTrimWorkspace() {
       />
 
       <PixelDropzone
-        accept="video/*"
+        accept={VIDEO_ACCEPT}
         acceptLabel={`MP4, WebM, MOV (สูงสุด ${MAX_VIDEO_LABEL}/ไฟล์ • ทีละ 1 ไฟล์)`}
         multiple={false}
         files={files}
         disabled={isCrafting}
         onFilesSelected={handleFilesSelected}
-        onRemoveFile={() => setFiles([])}
+        onRemoveFile={() => {
+          setFiles([]);
+          setLootItem(null);
+          setErrorMsg(null);
+        }}
         onClearAll={() => {
           setFiles([]);
           setLootItem(null);

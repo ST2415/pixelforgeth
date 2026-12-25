@@ -11,6 +11,7 @@ import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
 import { parsePageRanges, rangeLabel } from '@/lib/pdfRanges';
 import { ENCRYPTED_PDF_MESSAGE, isEncryptedPdfError } from '@/lib/pdfErrors';
+import { PDF_ACCEPT, isPdfFile } from '@/lib/fileTypes';
 import {
   MAX_PDF_LABEL,
   exceedsInputLimit,
@@ -62,9 +63,7 @@ export function PdfSplitWorkspace() {
     setLootItems([]);
     setPageCount(0);
 
-    const pdfs = incoming.filter(
-      (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
-    );
+    const pdfs = incoming.filter(isPdfFile);
     const skipped = incoming.length - pdfs.length;
     const notices = [
       ...(skipped > 0 ? [`ข้าม ${skipped} ไฟล์ที่ไม่ใช่ PDF`] : []),
@@ -238,7 +237,7 @@ export function PdfSplitWorkspace() {
       <ToolHeader toolId="pdf-split" />
 
       <PixelDropzone
-        accept="application/pdf,.pdf"
+        accept={PDF_ACCEPT}
         acceptLabel={`PDF (สูงสุด ${MAX_PDF_LABEL}, ทีละ 1 ไฟล์)`}
         multiple={false}
         files={file ? [file] : []}

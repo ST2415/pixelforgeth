@@ -111,24 +111,50 @@ function workerFiles(base: string): string[] {
   return [`${base}/worker.js`, `${base}/const.js`, `${base}/errors.js`];
 }
 
-async function fileExists(url: string): Promise<boolean> {
+function isMissingAssetResponse(res: Response, contentType: string): boolean {
+  return (
+    res.status === 404 ||
+    res.status === 410 ||
+    (res.ok && /text\/html/i.test(contentType))
+  );
+}
+
+/**
+ * Checks whether a worker file is available. A network failure is "unknown", not
+ * "missing": the engine load below will report a startup failure instead of
+ * telling the user to reinstall files that may be present.
+ */
+async function checkWorkerFile(url: string): Promise<'ok' | 'missing' | 'unknown'> {
   try {
     const res = await fetch(url, { method: 'HEAD', cache: 'no-store' });
     const type = res.headers.get('content-type') ?? '';
-    return res.ok && !/text\/html/i.test(type);
+    if (res.ok && !/text\/html/i.test(type)) return 'ok';
+    return isMissingAssetResponse(res, type) ? 'missing' : 'unknown';
   } catch {
-    return false;
+    return 'unknown';
   }
 }
 
 /** Downloads a file and turns it into a blob: address. Fails clearly when the file is missing. */
 async function downloadAsBlobUrl(url: string, mime: string): Promise<string> {
-  const res = await fetch(url);
+  let res: Response;
+  try {
+    res = await fetch(url);
+  } catch {
+    throw new FfmpegEngineError(`Could not download ${url}`, []);
+  }
   const type = res.headers.get('content-type') ?? '';
   if (!res.ok || /text\/html/i.test(type)) {
-    throw new Error(`Cannot download ${url} (HTTP ${res.status})`);
+    const missing = isMissingAssetResponse(res, type) ? [url] : [];
+    throw new FfmpegEngineError(`Cannot download ${url} (HTTP ${res.status})`, missing);
   }
-  return URL.createObjectURL(new Blob([await res.arrayBuffer()], { type: mime }));
+  let data: ArrayBuffer;
+  try {
+    data = await res.arrayBuffer();
+  } catch {
+    throw new FfmpegEngineError(`Could not download ${url}`, []);
+  }
+  return URL.createObjectURL(new Blob([data], { type: mime }));
 }
 
 async function loadEngine(ffmpeg: FFmpeg, onStatus?: (text: string) => void) {
@@ -137,7 +163,7 @@ async function loadEngine(ffmpeg: FFmpeg, onStatus?: (text: string) => void) {
   // Without the worker files the browser waits forever and shows no error,
   // so we check them first and say clearly what is missing.
   const checks = await Promise.all(
-    workerFiles(ffmpegBase).map(async (f) => ((await fileExists(f)) ? null : f))
+    workerFiles(ffmpegBase).map(async (f) => ((await checkWorkerFile(f)) === 'missing' ? f : null))
   );
   const missingWorker = checks.filter((f): f is string => f !== null);
   if (missingWorker.length > 0) {
@@ -154,7 +180,11 @@ async function loadEngine(ffmpeg: FFmpeg, onStatus?: (text: string) => void) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        ffmpeg.terminate();
+        try {
+          ffmpeg.terminate();
+        } catch {
+          // already stopped
+        }
         reject(new FfmpegEngineError('FFmpeg engine took too long to start'));
       }, ENGINE_LOAD_TIMEOUT_MS);
     });
@@ -169,16 +199,15 @@ async function loadEngine(ffmpeg: FFmpeg, onStatus?: (text: string) => void) {
     return;
   } catch (err) {
     console.warn('[ffmpeg] could not load the engine', err);
+    // Missing assets and timeouts already carry a precise explanation. Anything
+    // else (worker startup, WebAssembly, CSP...) is a startup failure, not proof
+    // that files are missing.
     if (err instanceof FfmpegEngineError) throw err;
+    throw new FfmpegEngineError('FFmpeg engine could not start');
   } finally {
     if (coreURL) URL.revokeObjectURL(coreURL);
     if (wasmURL) URL.revokeObjectURL(wasmURL);
   }
-
-  throw new FfmpegEngineError('FFmpeg engine files are missing', [
-    `${ffmpegBase}/ffmpeg-core.js`,
-    `${ffmpegBase}/ffmpeg-core.wasm`,
-  ]);
 }
 
 /** One shared FFmpeg for the whole site. The engine downloads only once. */

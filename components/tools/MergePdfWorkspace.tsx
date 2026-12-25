@@ -12,6 +12,7 @@ import { useSound } from '@/components/context/SoundContext';
 import { MAX_PDF_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
 import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
 import { ENCRYPTED_PDF_MESSAGE, isEncryptedPdfError } from '@/lib/pdfErrors';
+import { PDF_ACCEPT, isPdfFile } from '@/lib/fileTypes';
 import { useUnmountRef } from '@/components/tools/useUnmountRef';
 
 export function MergePdfWorkspace() {
@@ -27,9 +28,7 @@ export function MergePdfWorkspace() {
   const cancelledRef = useRef(false);
 
   const handleFilesSelected = (incoming: File[]) => {
-    const pdfs = incoming.filter(
-      (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
-    );
+    const pdfs = incoming.filter(isPdfFile);
     const skipped = incoming.length - pdfs.length;
     const { accepted, messages } = partitionByInputLimit(pdfs, 'pdf');
     const limited = partitionByBatchLimit(accepted, files.length, 'pdf');
@@ -40,6 +39,7 @@ export function MergePdfWorkspace() {
     ];
     setErrorMsg(notices.length > 0 ? notices.join(' ') : null);
     setFiles((prev) => [...prev, ...limited.accepted]);
+    setLootItem(null);
   };
 
   const handleMergePdf = async () => {
@@ -142,12 +142,16 @@ export function MergePdfWorkspace() {
       <ToolHeader toolId="pdf-merge" />
 
       <PixelDropzone
-        accept="application/pdf,.pdf"
+        accept={PDF_ACCEPT}
         acceptLabel={`PDF (สูงสุด ${MAX_PDF_LABEL}/ไฟล์ • ${maxBatchFilesLabel('pdf')}, เลือกอย่างน้อย 2 ไฟล์)`}
         files={files}
         disabled={isCrafting}
         onFilesSelected={handleFilesSelected}
-        onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
+        onRemoveFile={(idx) => {
+          setFiles((prev) => prev.filter((_, i) => i !== idx));
+          setLootItem(null);
+          setErrorMsg(null);
+        }}
         onClearAll={() => {
           setFiles([]);
           setLootItem(null);

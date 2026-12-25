@@ -11,6 +11,7 @@ import { useSound } from '@/components/context/SoundContext';
 import { LargeVideoNotice } from '@/components/ui/LargeVideoNotice';
 import { MAX_VIDEO_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
 import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
+import { VIDEO_ACCEPT, isVideoFile } from '@/lib/fileTypes';
 import { explainFfmpegFailure } from '@/lib/ffmpegErrors';
 import {
   clearFfmpegLog,
@@ -70,9 +71,7 @@ export function VideoConvertWorkspace() {
   }, []);
 
   const handleFilesSelected = (incoming: File[]) => {
-    const videos = incoming.filter(
-      (f) => f.type.startsWith('video/') || /\.(mp4|webm|mov|mkv|avi)$/i.test(f.name)
-    );
+    const videos = incoming.filter(isVideoFile);
     const skipped = incoming.length - videos.length;
     const { accepted: validVideos, messages } = partitionByInputLimit(videos, 'video');
     const limited = partitionByBatchLimit(validVideos, files.length, 'video');
@@ -83,6 +82,7 @@ export function VideoConvertWorkspace() {
     ];
     setErrorMsg(notices.length > 0 ? notices.join(' ') : null);
     setFiles((prev) => [...prev, ...limited.accepted]);
+    setLootItems([]);
     // Start preparing the FFmpeg engine now, so it is ready when the user presses start.
     if (limited.accepted.length > 0) warmUpFfmpeg();
   };
@@ -260,12 +260,16 @@ export function VideoConvertWorkspace() {
       />
 
       <PixelDropzone
-        accept="video/*,.mkv,.avi"
+        accept={VIDEO_ACCEPT}
         acceptLabel={`MP4, WebM, MOV (สูงสุด ${MAX_VIDEO_LABEL}/ไฟล์ • ${maxBatchFilesLabel('video')})`}
         files={files}
         disabled={isCrafting}
         onFilesSelected={handleFilesSelected}
-        onRemoveFile={(idx) => setFiles((prev) => prev.filter((_, i) => i !== idx))}
+        onRemoveFile={(idx) => {
+          setFiles((prev) => prev.filter((_, i) => i !== idx));
+          setLootItems([]);
+          setErrorMsg(null);
+        }}
         onClearAll={() => {
           setFiles([]);
           setLootItems([]);
