@@ -174,6 +174,7 @@ public/                  assets ที่ generate ตอน install/build (ไ�
 .env.example             ตัวอย่างตัวแปรสภาพแวดล้อม (ไม่บังคับ)
 next.config.mjs          CSP, security headers, cache headers
 .github/workflows/ci.yml CI: lint, typecheck, test, build, audit
+.github/dependabot.yml     weekly npm + GitHub Actions update checks
 ```
 
 ## การทดสอบและ CI
@@ -187,6 +188,19 @@ npm audit --omit=dev --audit-level=high
 ```
 
 Workflow ใน `.github/workflows/ci.yml` จะรันชุดคำสั่งเดียวกันบน Node ตาม `.nvmrc` ทุกครั้งที่มี push ไปที่ `main` หรือเปิด pull request
+
+## การตรวจสอบหลังเปิดใช้งาน (Post-release monitoring)
+
+หลัง deploy ขึ้น production แล้ว ให้ตรวจตามรอบต่อไปนี้ และบันทึกผลไว้ใน PR หรือ release notes:
+
+1. **รายสัปดาห์ — Dependabot และ CI:** ตรวจ Dependabot alerts/PRs (`.github/dependabot.yml` ตั้งให้ตรวจ `npm` และ GitHub Actions ทุกวันจันทร์) รอ CI ผ่านทั้ง lint, typecheck, test, build และ `npm audit --omit=dev --audit-level=high` ก่อน merge; หากมีช่องโหว่ระดับ high/critical ให้อัปเดตและ deploy แก้ไขโดยเร็ว
+2. **รายเดือน — ตรวจสอบ dependencies และความปลอดภัย:** รัน `npm audit --omit=dev --audit-level=high`, `npm outdated` และตรวจ GitHub Secret scanning / Dependabot alerts; ทบทวนว่าไม่มีคำขอภายนอก (analytics/CDN) หลุดเข้ามา และตรวจว่า `main` ยังถูก protect ด้วย required CI
+3. **ทุกครั้งที่อัปเกรด `@ffmpeg/core`, `@ffmpeg/ffmpeg`, `pdfjs-dist` หรือ `mediabunny`:** ทำตามลำดับนี้ก่อน merge/deploy
+   - `npm ci && npm run build` แล้วตรวจว่า `public/asset-manifest.json` มี hash ใหม่ และ `/legal/FFmpeg-GPL-2.0.txt`, `/legal/FFmpeg-SOURCE-OFFER.txt` ยังถูกคัดลอกครบ
+   - ตรวจไฟล์ใต้ `/ffmpeg/<hash>/*` และ `/pdfjs/<hash>/*` ว่าโหลดได้ 200, เป็น `public, max-age=31536000, immutable`, และหน้าเว็บไม่สร้างคำขอไป `/ffmpeg` หรือ `/pdfjs` แบบไม่มี hash (ยกเว้นกรณี fallback)
+   - ทดสอบ smoke บน `npm run start` (หรือ preview URL): PDF compress, merge, split, img-to-pdf และ video compress, trim, convert กับไฟล์ตัวอย่างจริง รวมถึงกรณียกเลิกงาน PDF และตรวจ Console/CSP ว่าไม่มี violation
+   - ตรวจสัญญาอนุญาตของ dependency ที่เปลี่ยน (`npm ls <package>`, `THIRD_PARTY_NOTICES.md`, `/licenses`, `/legal`) และอัปเดตเอกสารหากเวอร์ชันหรือข้อความสัญญาอนุญาตเปลี่ยน
+4. **หลัง deploy ทุกครั้ง:** ตรวจ `/`, `/image/compress`, `/asset-manifest.json`, `/robots.txt`, `/sitemap.xml` และหน้า legal ว่าตอบ 200; ตรวจ headers `Content-Security-Policy`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`, ไม่มี `X-Powered-By`, และไฟล์แฮชมี `Cache-Control: public, max-age=31536000, immutable`; ตรวจว่ามี Console error หรือ CSP violation หรือไม่
 
 ## การ deploy
 
