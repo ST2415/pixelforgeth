@@ -281,6 +281,9 @@ export async function mountInputFile(
   // new File([file]) only points to the same data, so nothing is copied.
   const renamed = new File([file], safeName, { type: file.type });
 
+  // Clear leftovers from a previous run if its unmount/delete failed, otherwise
+  // createDir would reject with "already exists" when the slot is reused.
+  await ffmpeg.deleteDir(dir).catch(() => {});
   await ffmpeg.createDir(dir);
   // 'WORKERFS' is the enum value; the enum itself is not exported at runtime by the package.
   await ffmpeg.mount('WORKERFS' as FFFSType, { files: [renamed] }, dir);

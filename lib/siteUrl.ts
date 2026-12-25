@@ -1,13 +1,13 @@
 export const DEFAULT_SITE_URL = 'https://pixelforgeth.com';
 
-/** Normalizes NEXT_PUBLIC_SITE_URL to a trailing-slash-free http(s) origin (+ optional base path). */
+/** Normalizes NEXT_PUBLIC_SITE_URL to a trailing-slash-free http(s) origin. */
 function normalizeSiteUrl(raw: string | undefined): string {
   const candidate = raw?.trim();
   if (!candidate) return DEFAULT_SITE_URL;
   try {
     const parsed = new URL(candidate);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return DEFAULT_SITE_URL;
-    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
+    return parsed.origin;
   } catch {
     return DEFAULT_SITE_URL;
   }

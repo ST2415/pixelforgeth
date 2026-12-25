@@ -12,7 +12,7 @@ import { LargeVideoNotice } from '@/components/ui/LargeVideoNotice';
 import { formatClock } from '@/lib/timeFormat';
 import { MAX_VIDEO_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
 import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
-import { isTurboSupported, startTurboTranscode } from '@/lib/turboTranscode';
+import { TURBO_MAX_INPUT_BYTES, isTurboSupported, startTurboTranscode } from '@/lib/turboTranscode';
 import type { TurboJob } from '@/lib/turboTranscode';
 import { explainFfmpegFailure } from '@/lib/ffmpegErrors';
 import {
@@ -91,8 +91,9 @@ export function VideoCompressWorkspace() {
     ];
     setErrorMsg(notices.length > 0 ? notices.join(' ') : null);
     setFiles((prev) => [...prev, ...limited.accepted]);
-    // Turbo needs no download. If this browser cannot use it, prepare FFmpeg in the background.
-    if (limited.accepted.length > 0 && !isTurboSupported()) warmUpFfmpeg();
+    // Turbo needs no download; prepare FFmpeg when this browser cannot use Turbo
+    // or when the user explicitly selected compatibility mode.
+    if (limited.accepted.length > 0 && (mode === 'compat' || !isTurboSupported())) warmUpFfmpeg();
   };
 
   const handleStartCrafting = async () => {
@@ -113,7 +114,7 @@ export function VideoCompressWorkspace() {
     let storedResults = false;
 
     try {
-      const useTurbo = mode === 'auto' && isTurboSupported();
+      const turboAllowed = mode === 'auto' && isTurboSupported();
       let ffmpeg: Awaited<ReturnType<typeof getFfmpeg>> | null = null;
 
       for (let i = 0; i < files.length; i++) {
@@ -128,7 +129,8 @@ export function VideoCompressWorkspace() {
           let method = '';
 
           // ---- 1) Turbo: the browser's own encoder (often hardware), many times faster ----
-          if (useTurbo) {
+          // Large inputs skip Turbo because its output is buffered in memory.
+          if (turboAllowed && file.size <= TURBO_MAX_INPUT_BYTES) {
             setStatusText(`⚡ Turbo (${i + 1}/${files.length}): ${file.name}`);
             try {
               const job = startTurboTranscode(file, {
@@ -415,7 +417,7 @@ export function VideoCompressWorkspace() {
             </select>
             <p className={`text-[11px] mt-2 ${turboOk ? 'text-[#99ff88]' : 'text-[#ffd780]'}`}>
               {turboOk
-                ? '✅ เบราว์เซอร์นี้รองรับโหมด Turbo ถ้าไฟล์ไหนใช้ไม่ได้ ระบบจะสลับไป FFmpeg ให้เอง'
+                ? '✅ เบราว์เซอร์นี้รองรับโหมด Turbo (ไฟล์ใหญ่เกิน 512MB จะใช้ FFmpeg แทน) ถ้าไฟล์ไหนใช้ไม่ได้ ระบบจะสลับไป FFmpeg ให้เอง'
                 : '⚠️ เบราว์เซอร์นี้ไม่รองรับโหมด Turbo (ต้องใช้ Chrome, Edge, Safari 16.4+ หรือ Firefox 130+) จะใช้ FFmpeg แทน'}
             </p>
           </div>

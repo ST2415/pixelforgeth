@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { PDFDocument } from 'pdf-lib';
 import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
@@ -24,6 +24,7 @@ export function MergePdfWorkspace() {
 
   const { playHammer, playLevelUp } = useSound();
   const unmountedRef = useUnmountRef();
+  const cancelledRef = useRef(false);
 
   const handleFilesSelected = (incoming: File[]) => {
     const pdfs = incoming.filter(
@@ -49,6 +50,15 @@ export function MergePdfWorkspace() {
     setIsCrafting(true);
     setProgress(5);
     setLootItem(null);
+    cancelledRef.current = false;
+
+    const stopIfCancelled = () => {
+      if (unmountedRef.current) return true;
+      if (!cancelledRef.current) return false;
+      setErrorMsg('ยกเลิกงานแล้ว');
+      setIsCrafting(false);
+      return true;
+    };
 
     try {
       const mergedPdf = await PDFDocument.create();
@@ -57,21 +67,21 @@ export function MergePdfWorkspace() {
       const skipped: string[] = [];
 
       for (let i = 0; i < files.length; i++) {
-        if (unmountedRef.current) return;
+        if (stopIfCancelled()) return;
         const file = files[i];
         try {
           const arrayBuffer = await file.arrayBuffer();
-          if (unmountedRef.current) return;
+          if (stopIfCancelled()) return;
           const srcPdf = await PDFDocument.load(arrayBuffer);
-          if (unmountedRef.current) return;
+          if (stopIfCancelled()) return;
           const copiedPages = await mergedPdf.copyPages(srcPdf, srcPdf.getPageIndices());
-          if (unmountedRef.current) return;
+          if (stopIfCancelled()) return;
           copiedPages.forEach((page) => mergedPdf.addPage(page));
           totalInputBytes += file.size;
           mergedFiles += 1;
           playHammer();
         } catch (err) {
-          if (unmountedRef.current) return;
+          if (stopIfCancelled()) return;
           // Keep going with the remaining files so one bad PDF does not sink the batch.
           skipped.push(
             `${file.name}: ${
@@ -84,7 +94,7 @@ export function MergePdfWorkspace() {
         setProgress(Math.round(((i + 1) / files.length) * 85));
       }
 
-      if (unmountedRef.current) return;
+      if (stopIfCancelled()) return;
       if (mergedFiles === 0) {
         setErrorMsg(`รวมไฟล์ PDF ไม่สำเร็จ:\n${skipped.join('\n')}`);
         setIsCrafting(false);
@@ -92,7 +102,7 @@ export function MergePdfWorkspace() {
       }
 
       const bytes = await mergedPdf.save({ useObjectStreams: true });
-      if (unmountedRef.current) return;
+      if (stopIfCancelled()) return;
       const blob = new Blob([new Uint8Array(bytes)], { type: 'application/pdf' });
       const cleanName = (outputName.trim() || 'merged_forged').replace(/\.pdf$/i, '') + '.pdf';
 
@@ -112,7 +122,7 @@ export function MergePdfWorkspace() {
       setIsCrafting(false);
       playLevelUp();
     } catch (err) {
-      if (unmountedRef.current) return;
+      if (stopIfCancelled()) return;
       console.error(err);
       setErrorMsg(
         isEncryptedPdfError(err)
@@ -121,6 +131,10 @@ export function MergePdfWorkspace() {
       );
       setIsCrafting(false);
     }
+  };
+
+  const handleCancel = () => {
+    cancelledRef.current = true;
   };
 
   return (
@@ -178,7 +192,7 @@ export function MergePdfWorkspace() {
         </button>
       </div>
 
-      {isCrafting && <PixelProgressBar progress={progress} />}
+      {isCrafting && <PixelProgressBar progress={progress} onCancel={handleCancel} />}
 
       {lootItem && !isCrafting && <ForgeResults items={[lootItem]} neutral unitLabel="ไฟล์" />}
     </div>

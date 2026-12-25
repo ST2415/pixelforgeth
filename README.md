@@ -108,14 +108,14 @@ npm run start
 
 | ตัวแปร | ค่าเริ่มต้น | หน้าที่ |
 |---|---|---|
-| `NEXT_PUBLIC_SITE_URL` | `https://pixelforgeth.com` | base URL แบบ absolute (`http`/`https`) สำหรับ `metadataBase`, Open Graph, `/sitemap.xml` และ `/robots.txt` ใช้ตอน build; ถ้าไม่ตั้งหรือค่าไม่ถูกต้องจะ fallback เป็น `https://pixelforgeth.com` |
+| `NEXT_PUBLIC_SITE_URL` | `https://pixelforgeth.com` | origin แบบ absolute (`http`/`https`) สำหรับ `metadataBase`, Open Graph, `/sitemap.xml` และ `/robots.txt` ใช้ตอน build (path/query ส่วนเกินจะถูกละไว้ ใช้เฉพาะ origin); ถ้าไม่ตั้งหรือค่าไม่ถูกต้องจะ fallback เป็น `https://pixelforgeth.com` |
 
 ## การรองรับเบราว์เซอร์ (Browser Support)
 
 - **รูปภาพ:** ใช้ Canvas, Blob และ `createImageBitmap`/Image ของเบราว์เซอร์สมัยใหม่ (Chrome, Edge, Firefox, Safari รุ่นล่าสุด) ต้องมีหน่วยความจำพอสำหรับ Canvas ตามขีดจำกัดด้านล่าง
 - **PDF:** ใช้ `pdf-lib` และ `pdfjs-dist` บน WebAssembly + Worker ต้องเปิดใช้งาน JavaScript และ WebAssembly
 - **วิดีโอ:** ใช้ `@ffmpeg/ffmpeg` ซึ่งเป็น FFmpeg WebAssembly ทำงานได้บนเบราว์เซอร์ที่รองรับ WebAssembly/Worker แต่จะช้ากว่าเพราะประมวลผลบน CPU
-- **โหมด Turbo (WebCodecs):** เครื่องมือวิดีโอบางส่วนจะลองใช้ WebCodecs (`VideoEncoder`/`VideoDecoder` ผ่าน `mediabunny`) ก่อนเพื่อความเร็วสูงสุด หากเบราว์เซอร์หรือไฟล์รองรับไม่ได้ ระบบจะ fallback ไปใช้ FFmpeg WebAssembly โดยอัตโนมัติ (เช่น Safari/Firefox บางรุ่นหรือมือถือ)
+- **โหมด Turbo (WebCodecs):** เครื่องมือวิดีโอบางส่วนจะลองใช้ WebCodecs (`VideoEncoder`/`VideoDecoder` ผ่าน `mediabunny`) ก่อนเพื่อความเร็วสูงสุด หากเบราว์เซอร์หรือไฟล์รองรับไม่ได้ ระบบจะ fallback ไปใช้ FFmpeg WebAssembly โดยอัตโนมัติ (เช่น Safari/Firefox บางรุ่นหรือมือถือ) ไฟล์ใหญ่เกิน 512 MB จะข้าม Turbo เพราะผลลัพธ์ถูกเก็บในหน่วยความจำระหว่างเข้ารหัส
 - **localStorage:** หากเบราว์เซอร์บล็อก (เช่น private mode) เกมและ SFX จะยังทำงานได้ในหน่วยความจำของแท็บแต่จะไม่บันทึกข้ามเซสชัน
 
 ## ขีดจำกัดของอินพุต
@@ -126,7 +126,7 @@ npm run start
 |---|---|---|---|
 | รูปภาพ | 50 MB | 50 ไฟล์ (resize / convert / compress / img-to-pdf) | ผลลัพธ์แต่ละด้านไม่เกิน 16,384 px และ Canvas ไม่เกิน 100,000,000 พิกเซล |
 | PDF | 200 MB | 50 ไฟล์ (merge / compress) | ไฟล์ถูกโหลดเข้า memory ทั้งไฟล์และควรปลดล็อกก่อนประมวลผล; split ทำงานทีละ 1 ไฟล์ |
-| วิดีโอ | 10 GB | 50 ไฟล์ (compress / convert) | อ่านจากดิสก์ทีละส่วน; ไฟล์เกิน 1 GB จะแสดงคำเตือนเรื่องเวลาประมวลผล; trim ทำงานทีละ 1 ไฟล์ |
+| วิดีโอ | 10 GB | 50 ไฟล์ (compress / convert) | อ่านจากดิสก์ทีละส่วน; ไฟล์เกิน 1 GB จะแสดงคำเตือนเรื่องเวลาประมวลผล; ไฟล์เกิน 512 MB จะข้ามโหมด Turbo ไปใช้ FFmpeg; trim ทำงานทีละ 1 ไฟล์ |
 
 ข้อจำกัดเพิ่มเติม:
 
@@ -137,6 +137,7 @@ npm run start
 - งานวิดีโอแบบหลายไฟล์จะทำงานต่อเมื่อบางไฟล์ล้มเหลวและสรุปรายชื่อไฟล์ที่ล้มเหลวเมื่อจบ (ยกเว้นการยกเลิกหรือปัญหาเอนจิน FFmpeg ซึ่งจะหยุดทั้งงาน)
 - GIF ที่สร้างจากวิดีโอต้องยาวไม่เกิน 20 วินาที
 - วิดีโอแบบตัดต่อแบบแม่นยำอาจต้องใช้เวลาและหน่วยความจำมาก ขึ้นอยู่กับอุปกรณ์
+- งานบีบอัด/รวม/แยกหน้า PDF และแปลงรูปเป็น PDF มีปุ่มยกเลิกระหว่างประมวลผล (หยุดหลังจบขั้นตอนย่อยปัจจุบัน) ส่วนเครื่องมืออื่น ๆ จะหยุดเมื่อออกจากหน้า
 - ค่าตัวเลขสำหรับขนาด/เวลา/ความละเอียดต้องเป็นค่าที่ถูกต้องและไม่เกินขีดจำกัดของ Canvas/เครื่องมือ; หน้าจอจะแจ้งเตือนเป็นภาษาไทยก่อนเริ่มประมวลผล
 
 ## โครงสร้างโปรเจกต์

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { PDFDocument } from 'pdf-lib';
 import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
@@ -25,6 +25,7 @@ export function ImagesToPdfWorkspace() {
 
   const { playHammer, playLevelUp } = useSound();
   const unmountedRef = useUnmountRef();
+  const cancelledRef = useRef(false);
 
   const handleFilesSelected = (incoming: File[]) => {
     const images = incoming.filter((f) => f.type.startsWith('image/'));
@@ -49,6 +50,15 @@ export function ImagesToPdfWorkspace() {
     setProgress(5);
     setLootItem(null);
     setInputErrors([]);
+    cancelledRef.current = false;
+
+    const stopIfCancelled = () => {
+      if (unmountedRef.current) return true;
+      if (!cancelledRef.current) return false;
+      setErrorMsg('ยกเลิกงานแล้ว');
+      setIsCrafting(false);
+      return true;
+    };
 
     try {
       const pdfDoc = await PDFDocument.create();
@@ -56,7 +66,7 @@ export function ImagesToPdfWorkspace() {
       const failed: string[] = [];
 
       for (let i = 0; i < files.length; i++) {
-        if (unmountedRef.current) return;
+        if (stopIfCancelled()) return;
         const file = files[i];
         try {
           // PDF embeds JPEG/PNG only: keep PNG for transparency, and re-encode WebP as JPEG.
@@ -64,15 +74,15 @@ export function ImagesToPdfWorkspace() {
           const mime: OutputMime = sourceMime === 'image/webp' ? 'image/jpeg' : sourceMime;
           // Drawing on a fresh canvas strips EXIF/GPS and all other metadata before embedding.
           const forged = await forgeImage(file, { mime, quality: 0.92 });
-          if (unmountedRef.current) return;
+          if (stopIfCancelled()) return;
           const bytes = new Uint8Array(await forged.blob.arrayBuffer());
-          if (unmountedRef.current) return;
+          if (stopIfCancelled()) return;
           // Use the actual produced type (and dimensions) instead of trusting the input name/type.
           const embedded =
             forged.blob.type === 'image/png'
               ? await pdfDoc.embedPng(bytes)
               : await pdfDoc.embedJpg(bytes);
-          if (unmountedRef.current) return;
+          if (stopIfCancelled()) return;
 
           const page = pdfDoc.addPage([embedded.width, embedded.height]);
           page.drawImage(embedded, {
@@ -85,14 +95,14 @@ export function ImagesToPdfWorkspace() {
           totalInputBytes += file.size;
           playHammer();
         } catch (err) {
-          if (unmountedRef.current) return;
+          if (stopIfCancelled()) return;
           console.error(err);
           failed.push(`${file.name}: ${err instanceof Error ? err.message : 'อ่านรูปภาพไม่ได้'}`);
         }
         setProgress(Math.round(((i + 1) / files.length) * 90));
       }
 
-      if (unmountedRef.current) return;
+      if (stopIfCancelled()) return;
 
       if (pdfDoc.getPageCount() === 0) {
         setErrorMsg(
@@ -105,7 +115,7 @@ export function ImagesToPdfWorkspace() {
       }
 
       const pdfBytes = await pdfDoc.save({ useObjectStreams: true });
-      if (unmountedRef.current) return;
+      if (stopIfCancelled()) return;
       const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
       const cleanName = (outputName.trim() || 'images_forged').replace(/\.pdf$/i, '') + '.pdf';
 
@@ -124,11 +134,15 @@ export function ImagesToPdfWorkspace() {
       setIsCrafting(false);
       playLevelUp();
     } catch (err) {
-      if (unmountedRef.current) return;
+      if (stopIfCancelled()) return;
       console.error(err);
       setErrorMsg(err instanceof Error ? err.message : 'สร้างไฟล์ PDF ไม่สำเร็จ');
       setIsCrafting(false);
     }
+  };
+
+  const handleCancel = () => {
+    cancelledRef.current = true;
   };
 
   return (
@@ -194,7 +208,7 @@ export function ImagesToPdfWorkspace() {
         </button>
       </div>
 
-      {isCrafting && <PixelProgressBar progress={progress} />}
+      {isCrafting && <PixelProgressBar progress={progress} onCancel={handleCancel} />}
 
       {lootItem && !isCrafting && <ForgeResults items={[lootItem]} />}
     </div>

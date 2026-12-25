@@ -45,6 +45,7 @@ export function PdfSplitWorkspace() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lootItems, setLootItems] = useState<ForgedLootItem[]>([]);
   const readIdRef = useRef(0);
+  const cancelledRef = useRef(false);
   const unmountedRef = useUnmountRef();
 
   const { playClick, playHammer, playLevelUp } = useSound();
@@ -152,14 +153,23 @@ export function PdfSplitWorkspace() {
     setIsCrafting(true);
     setProgress(5);
     setLootItems([]);
+    cancelledRef.current = false;
 
     try {
       const source = await PDFDocument.load(await file.arrayBuffer());
       if (unmountedRef.current) return;
+      if (cancelledRef.current) {
+        setErrorMsg('ยกเลิกงานแล้ว');
+        return;
+      }
       const results: ForgedLootItem[] = [];
 
       for (let i = 0; i < plan.groups.length; i++) {
         if (unmountedRef.current) return;
+        if (cancelledRef.current) {
+          setErrorMsg('ยกเลิกงานแล้ว');
+          return;
+        }
         const pages = plan.groups[i];
         const out = await PDFDocument.create();
         const copied = await out.copyPages(
@@ -170,6 +180,10 @@ export function PdfSplitWorkspace() {
 
         const bytes = await out.save({ useObjectStreams: true });
         if (unmountedRef.current) return;
+        if (cancelledRef.current) {
+          setErrorMsg('ยกเลิกงานแล้ว');
+          return;
+        }
         const blob = new Blob([new Uint8Array(bytes)], { type: 'application/pdf' });
 
         results.push({
@@ -189,10 +203,18 @@ export function PdfSplitWorkspace() {
       }
 
       if (unmountedRef.current) return;
+      if (cancelledRef.current) {
+        setErrorMsg('ยกเลิกงานแล้ว');
+        return;
+      }
       setLootItems(results);
       playLevelUp();
     } catch (err) {
       if (unmountedRef.current) return;
+      if (cancelledRef.current) {
+        setErrorMsg('ยกเลิกงานแล้ว');
+        return;
+      }
       console.error(err);
       setErrorMsg(
         isEncryptedPdfError(err)
@@ -202,6 +224,10 @@ export function PdfSplitWorkspace() {
     } finally {
       if (!unmountedRef.current) setIsCrafting(false);
     }
+  };
+
+  const handleCancel = () => {
+    cancelledRef.current = true;
   };
 
   const numberInput =
@@ -327,7 +353,7 @@ export function PdfSplitWorkspace() {
         </button>
       </div>
 
-      {isCrafting && <PixelProgressBar progress={progress} />}
+      {isCrafting && <PixelProgressBar progress={progress} onCancel={handleCancel} />}
 
       {!isCrafting && (
         <ForgeResults

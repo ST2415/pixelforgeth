@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { PDFDocument } from 'pdf-lib';
 import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
@@ -27,6 +27,14 @@ class PdfRasterizeError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'PdfRasterizeError';
+  }
+}
+
+/** The user pressed Cancel while a PDF job was running. */
+class PdfCancelledError extends Error {
+  constructor() {
+    super('Cancelled');
+    this.name = 'PdfCancelledError';
   }
 }
 
@@ -110,13 +118,21 @@ async function compressPdfByRasterizing(
   qualityPercent: number,
   scale: number,
   onStepProgress?: (ratio: number) => void,
-  isCancelled?: () => boolean
+  signal?: AbortSignal
 ): Promise<ForgedLootItem> {
+  const throwIfCancelled = () => {
+    if (signal?.aborted) throw new PdfCancelledError();
+  };
+  throwIfCancelled();
+
   // โหลด pdfjs-dist เฉพาะฝั่ง Client
   const pdfjsLib = await import('pdfjs-dist');
+  throwIfCancelled();
   const { hasStaticFiles, base: pdfjsBase } = await preparePdfWorker(pdfjsLib);
+  throwIfCancelled();
 
   const arrayBuffer = await file.arrayBuffer();
+  throwIfCancelled();
   const loadingTask = pdfjsLib.getDocument({
     data: arrayBuffer,
     // Data files for fonts, CJK/Thai character maps and JPEG2000/JBIG2 images.
@@ -131,16 +147,27 @@ async function compressPdfByRasterizing(
         }
       : {}),
   });
+  // Destroying the loading task aborts pending page work (including getPage/render).
+  const abortLoading = () => {
+    void loadingTask.destroy().catch(() => {});
+  };
+  if (signal?.aborted) {
+    await loadingTask.destroy().catch(() => {});
+    throw new PdfCancelledError();
+  }
+  signal?.addEventListener('abort', abortLoading, { once: true });
   try {
     const srcPdf = await loadingTask.promise;
+    throwIfCancelled();
     const outPdf = await PDFDocument.create();
 
     const totalPages = srcPdf.numPages;
     const jpegQuality = Math.max(0.1, Math.min(1, qualityPercent / 100));
 
     for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
-      if (isCancelled?.()) throw new Error('Cancelled');
+      throwIfCancelled();
       const page = await srcPdf.getPage(pageNum);
+      throwIfCancelled();
       const viewport = page.getViewport({ scale });
       const canvasWidth = Math.max(1, Math.floor(viewport.width));
       const canvasHeight = Math.max(1, Math.floor(viewport.height));
@@ -166,14 +193,26 @@ async function compressPdfByRasterizing(
 
       let jpgBlob: Blob | null = null;
       try {
-        await page.render({
+        const renderTask = page.render({
           canvas,
           canvasContext: ctx,
           viewport,
-        }).promise;
+        });
+        const abortRender = () => renderTask.cancel();
+        signal?.addEventListener('abort', abortRender, { once: true });
+        try {
+          await renderTask.promise;
+        } catch (err) {
+          if (signal?.aborted) throw new PdfCancelledError();
+          throw err;
+        } finally {
+          signal?.removeEventListener('abort', abortRender);
+        }
+        throwIfCancelled();
         jpgBlob = await new Promise<Blob | null>((resolve) => {
           canvas.toBlob(resolve, 'image/jpeg', jpegQuality);
         });
+        throwIfCancelled();
       } finally {
         // Release the canvas backing store before rendering the next page.
         canvas.width = 0;
@@ -196,9 +235,11 @@ async function compressPdfByRasterizing(
       });
 
       onStepProgress?.(pageNum / totalPages);
+      throwIfCancelled();
     }
 
     const pdfBytes = await outPdf.save({ useObjectStreams: true });
+    throwIfCancelled();
     const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
     const baseName = file.name.replace(/\.pdf$/i, '');
 
@@ -211,6 +252,7 @@ async function compressPdfByRasterizing(
       blob,
     };
   } finally {
+    signal?.removeEventListener('abort', abortLoading);
     await loadingTask.destroy().catch(() => {});
   }
 }
@@ -254,6 +296,13 @@ export function PdfCompressWorkspace() {
   const [engineFailed, setEngineFailed] = useState<boolean>(false);
   const [inputErrors, setInputErrors] = useState<string[]>([]);
   const unmountedRef = useUnmountRef();
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
 
   const { playClick, playHammer, playLevelUp } = useSound();
 
@@ -275,6 +324,10 @@ export function PdfCompressWorkspace() {
   const handleStartCrafting = async () => {
     if (files.length === 0 || isCrafting) return;
 
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const aborted = () => unmountedRef.current || controller.signal.aborted;
+
     playHammer();
     setIsCrafting(true);
     setProgress(5);
@@ -288,9 +341,13 @@ export function PdfCompressWorkspace() {
     const failed: string[] = [];
     const encrypted: string[] = [];
     let engineProblem = false;
+    let cancelled = false;
 
     for (let i = 0; i < files.length; i++) {
-      if (unmountedRef.current) return;
+      if (aborted()) {
+        cancelled = true;
+        break;
+      }
       const file = files[i];
       try {
         const forged =
@@ -301,20 +358,30 @@ export function PdfCompressWorkspace() {
                 quality,
                 scale,
                 (fileRatio) => {
-                  if (unmountedRef.current) return;
+                  if (aborted()) return;
                   const overall = ((i + fileRatio) / files.length) * 100;
                   setProgress(Math.round(overall));
                 },
-                () => unmountedRef.current
+                controller.signal
               );
-        if (unmountedRef.current) return;
+        if (aborted()) {
+          cancelled = true;
+          break;
+        }
 
         const best = await keepSmallest(file, forged);
-        if (unmountedRef.current) return;
+        if (aborted()) {
+          cancelled = true;
+          break;
+        }
         results.push(best);
         playHammer();
       } catch (err) {
         if (unmountedRef.current) return;
+        if (aborted()) {
+          cancelled = true;
+          break;
+        }
         console.error(err);
         if (err instanceof Error && /worker|dynamically imported module/i.test(err.message)) {
           engineProblem = true;
@@ -327,17 +394,33 @@ export function PdfCompressWorkspace() {
           failed.push(file.name);
         }
       }
-      if (unmountedRef.current) return;
+      if (aborted()) {
+        cancelled = true;
+        break;
+      }
       setProgress(Math.round(((i + 1) / files.length) * 100));
     }
 
+    if (abortRef.current === controller) abortRef.current = null;
     if (unmountedRef.current) return;
-    setFailedNames(failed);
-    setEncryptedNames(encrypted);
-    setEngineFailed(engineProblem);
-    setLootItems(results);
+    if (cancelled) {
+      setFailedNames([]);
+      setEncryptedNames([]);
+      setEngineFailed(false);
+      setLootItems([]);
+      setInputErrors(['ยกเลิกงานแล้ว']);
+    } else {
+      setFailedNames(failed);
+      setEncryptedNames(encrypted);
+      setEngineFailed(engineProblem);
+      setLootItems(results);
+      if (results.length > 0) playLevelUp();
+    }
     setIsCrafting(false);
-    if (results.length > 0) playLevelUp();
+  };
+
+  const handleCancel = () => {
+    abortRef.current?.abort();
   };
 
   return (
@@ -469,7 +552,7 @@ export function PdfCompressWorkspace() {
         </button>
       </div>
 
-      {isCrafting && <PixelProgressBar progress={progress} />}
+      {isCrafting && <PixelProgressBar progress={progress} onCancel={handleCancel} />}
 
       {!isCrafting && <ForgeResults items={lootItems} zipName="pixelforgeth_compressed_pdfs.zip" />}
     </div>

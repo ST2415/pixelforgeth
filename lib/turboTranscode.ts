@@ -46,6 +46,13 @@ export interface TurboJob {
   cancel: () => void;
 }
 
+/**
+ * Turbo keeps the encoded output in memory until the job finishes, so very large
+ * inputs are sent to FFmpeg instead. FFmpeg still keeps its output in memory, but
+ * gives a clear memory error instead of risking an OOM crash on multi-GB inputs.
+ */
+export const TURBO_MAX_INPUT_BYTES = 512 * 1024 * 1024; // 512 MB
+
 /** True when the browser has the WebCodecs video encoder and decoder. */
 export function isTurboSupported(): boolean {
   return (

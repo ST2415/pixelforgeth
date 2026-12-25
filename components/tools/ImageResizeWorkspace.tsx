@@ -219,7 +219,13 @@ export function ImageResizeWorkspace() {
     if (results.length > 0) playLevelUp();
   };
 
-  const lossyOutput = format === 'image/jpeg' || format === 'image/webp' || format === 'keep';
+  // Quality only applies to lossy output formats (JPG/WebP), including "keep"
+  // when at least one queued file will be written as JPG/WebP.
+  const lossyOutput =
+    format === 'image/jpeg' ||
+    format === 'image/webp' ||
+    (format === 'keep' &&
+      (files.length === 0 || files.some((f) => sameFormatMime(f) !== 'image/png')));
   const numberInput =
     'w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none';
 

@@ -12,7 +12,7 @@ import { LargeVideoNotice } from '@/components/ui/LargeVideoNotice';
 import { formatClock } from '@/lib/timeFormat';
 import { MAX_VIDEO_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
 import { singleFileNotice } from '@/lib/limits';
-import { isTurboSupported, startTurboTranscode } from '@/lib/turboTranscode';
+import { TURBO_MAX_INPUT_BYTES, isTurboSupported, startTurboTranscode } from '@/lib/turboTranscode';
 import type { TurboJob } from '@/lib/turboTranscode';
 import { explainFfmpegFailure } from '@/lib/ffmpegErrors';
 import {
@@ -135,8 +135,9 @@ export function VideoTrimWorkspace() {
 
     try {
       // Precise trimming must re-encode the video. The browser's own encoder (Turbo)
-      // does that much faster than FFmpeg, so we try it first.
-      if (!fastMode && isTurboSupported()) {
+      // does that much faster than FFmpeg, so we try it first (large files use FFmpeg
+      // because Turbo buffers the encoded result in memory).
+      if (!fastMode && isTurboSupported() && file.size <= TURBO_MAX_INPUT_BYTES) {
         try {
           setStatusText('⚡ Turbo: กำลังตัดช่วงเวลาวิดีโอ...');
           const job = startTurboTranscode(file, {
@@ -357,7 +358,11 @@ export function VideoTrimWorkspace() {
               type="checkbox"
               checked={fastMode}
               disabled={isCrafting}
-              onChange={(e) => setFastMode(e.target.checked)}
+              onChange={(e) => {
+                const next = e.target.checked;
+                setFastMode(next);
+                if (next && files.length > 0) warmUpFfmpeg();
+              }}
               className="w-4 h-4 mt-0.5 accent-[#ffd780]"
             />
             <span>
