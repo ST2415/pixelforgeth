@@ -1,7 +1,7 @@
 FFmpeg / ffmpeg.wasm source code offer
 ======================================
 
-PixelForgeth distributes `@ffmpeg/core` version 0.12.10 (files `ffmpeg-core.js` and
+PixelForgeth distributes `@ffmpeg/core` version 0.13.0 (files `ffmpeg-core.js` and
 `ffmpeg-core.wasm`), copied into `public/ffmpeg/` at build time and served as part of the
 website. That package is licensed under the GNU General Public License, version 2 or any
 later version (GPL-2.0-or-later). A copy of the GPL v2 license text is included in
@@ -11,12 +11,12 @@ later version (GPL-2.0-or-later). A copy of the GPL v2 license text is included 
 The corresponding source code for this build is available from the upstream project:
 
 - Project: ffmpeg.wasm — https://github.com/ffmpegwasm/ffmpeg.wasm
-- Package: `@ffmpeg/core` 0.12.10 — https://www.npmjs.com/package/@ffmpeg/core/v/0.12.10
-- Source: the `ffmpeg.wasm` repository at the `0.12.10` release/tag, including the FFmpeg
+- Package: `@ffmpeg/core` 0.13.0 — https://www.npmjs.com/package/@ffmpeg/core/v/0.13.0
+- Source: the `ffmpeg.wasm` repository at the `0.13.0` release/tag, including the FFmpeg
   source tree and build scripts used to produce the WebAssembly core.
 
 The same package can also be obtained from any npm registry mirror as
-`@ffmpeg/core@0.12.10` (the package tarball contains the prebuilt `dist/esm/ffmpeg-core.js`
+`@ffmpeg/core@0.13.0` (the package tarball contains the prebuilt `dist/esm/ffmpeg-core.js`
 and `dist/esm/ffmpeg-core.wasm` files).
 
 Written offer: for a period of at least three years from the date this software was

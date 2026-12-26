@@ -12,6 +12,7 @@ import { useSound } from '@/components/context/SoundContext';
 import { MAX_PDF_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
 import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
 import { ENCRYPTED_PDF_MESSAGE, isEncryptedPdfError } from '@/lib/pdfErrors';
+import { sanitizePdfMetadata } from '@/lib/pdfMetadata';
 import { PDF_ACCEPT, isPdfFile } from '@/lib/fileTypes';
 import { useUnmountRef } from '@/components/tools/useUnmountRef';
 
@@ -101,6 +102,7 @@ export function MergePdfWorkspace() {
         return;
       }
 
+      sanitizePdfMetadata(mergedPdf);
       const bytes = await mergedPdf.save({ useObjectStreams: true });
       if (stopIfCancelled()) return;
       const blob = new Blob([new Uint8Array(bytes)], { type: 'application/pdf' });

@@ -13,6 +13,7 @@ import { forgeImage, isImageFile, sameFormatMime, type OutputMime } from '@/lib/
 import { MAX_CANVAS_PIXELS_LABEL, MAX_IMAGE_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
 import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
 import { PDF_MAX_PAGE_SIDE, fitImagePageSize } from '@/lib/pdfPageSize';
+import { sanitizePdfMetadata } from '@/lib/pdfMetadata';
 import { useUnmountRef } from '@/components/tools/useUnmountRef';
 
 export function ImagesToPdfWorkspace() {
@@ -119,6 +120,7 @@ export function ImagesToPdfWorkspace() {
         return;
       }
 
+      sanitizePdfMetadata(pdfDoc);
       const pdfBytes = await pdfDoc.save({ useObjectStreams: true });
       if (stopIfCancelled()) return;
       const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
