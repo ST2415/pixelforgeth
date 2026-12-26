@@ -3,6 +3,7 @@ import {
   PDFContext,
   PDFDict,
   PDFDocument,
+  PDFHexString,
   PDFName,
   PDFObject,
   PDFRef,
@@ -176,6 +177,29 @@ function stripFileAttachmentAnnotations(
   }
 }
 
+function randomFileIdentifier(): string {
+  const bytes = new Uint8Array(16);
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0'))
+    .join('')
+    .toUpperCase();
+}
+
+/**
+ * Replaces trailer `/ID` with fresh file identifiers so outputs cannot be
+ * correlated with source documents through their original PDF identifier.
+ */
+function regenerateTrailerId(context: PDFContext): void {
+  const id = PDFHexString.of(randomFileIdentifier());
+  context.trailerInfo.ID = context.obj([id, id]);
+}
+
 /**
  * pdf-lib serializes every object in the context, including objects no longer
  * referenced after deleting metadata or attachments. Sweep anything that is
@@ -222,10 +246,11 @@ function sweepUnreachableObjects(context: PDFContext): void {
 /**
  * Clears every entry in the PDF Info dictionary (title, author, subject,
  * keywords, CreationDate, ModDate, custom fields), removes XMP metadata
- * streams and embedded files/attachments, and stamps PixelForgeth as the
- * producer and creator. Call this right before saving an output PDF: pdf-lib
- * otherwise leaves its own producer and dates in loaded/created files and
- * structure-preserving jobs would keep hidden document metadata.
+ * streams and embedded files/attachments, replaces trailer `/ID`, and stamps
+ * PixelForgeth as the producer and creator. Call this right before saving an
+ * output PDF: pdf-lib otherwise leaves its own producer and dates in
+ * loaded/created files and structure-preserving jobs would keep hidden
+ * document metadata.
  */
 export function sanitizePdfMetadata(pdfDoc: PDFDocument): void {
   const { context } = pdfDoc;
@@ -243,5 +268,6 @@ export function sanitizePdfMetadata(pdfDoc: PDFDocument): void {
 
   pdfDoc.setProducer(PDF_METADATA_PRODUCER);
   pdfDoc.setCreator(PDF_METADATA_PRODUCER);
+  regenerateTrailerId(context);
   sweepUnreachableObjects(context);
 }

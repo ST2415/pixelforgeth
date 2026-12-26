@@ -3,6 +3,7 @@ import {
   PDFArray,
   PDFDict,
   PDFDocument,
+  PDFHexString,
   PDFName,
   PDFRef,
 } from 'pdf-lib';
@@ -71,6 +72,36 @@ describe('sanitizePdfMetadata', () => {
     expect(reloaded.getModificationDate()).toBeUndefined();
     expect(reloaded.getProducer()).toBe(PDF_METADATA_PRODUCER);
     expect(reloaded.getCreator()).toBe(PDF_METADATA_PRODUCER);
+  });
+
+  it('replaces trailer /ID with fresh file identifiers', async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage();
+    const sourceIdA = 'A1B2C3D4E5F60718293A4B5C6D7E8F90';
+    const sourceIdB = '0F1E2D3C4B5A69788796A5B4C3D2E1F0';
+    doc.context.trailerInfo.ID = doc.context.obj([
+      PDFHexString.of(sourceIdA),
+      PDFHexString.of(sourceIdB),
+    ]);
+
+    sanitizePdfMetadata(doc);
+
+    const bytes = await doc.save({ useObjectStreams: false });
+    const raw = new TextDecoder('latin1').decode(bytes);
+    expect(raw).not.toContain(sourceIdA);
+    expect(raw).not.toContain(sourceIdB);
+
+    const reloaded = await PDFDocument.load(bytes, { updateMetadata: false });
+    const idArray = reloaded.context.lookup(
+      reloaded.context.trailerInfo.ID,
+      PDFArray
+    );
+    expect(idArray.size()).toBe(2);
+    const id = idArray.lookup(0, PDFHexString).asString();
+    expect(id).toMatch(/^[0-9A-F]{32}$/);
+    expect(id).not.toBe(sourceIdA);
+    expect(id).not.toBe(sourceIdB);
+    expect(idArray.lookup(1, PDFHexString).asString()).toBe(id);
   });
 
   it('strips XMP metadata, embedded files, associated files and file attachments without removing regular annotations', async () => {
