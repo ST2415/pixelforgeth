@@ -19,6 +19,7 @@ import {
 import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
 import { ENCRYPTED_PDF_MESSAGE, isEncryptedPdfError } from '@/lib/pdfErrors';
 import { PDF_ACCEPT, isPdfFile } from '@/lib/fileTypes';
+import { sanitizePdfMetadata } from '@/lib/pdfMetadata';
 import { useUnmountRef } from '@/components/tools/useUnmountRef';
 
 type PdfCompressMode = 'rasterize' | 'structure';
@@ -55,13 +56,8 @@ async function compressPdfStructureOnly(
   const pdfDoc = await PDFDocument.load(arrayBuffer);
   throwIfPdfCancelled(signal);
 
-  // ล้าง Metadata ส่วนเกินเพื่อลดขนาดไฟล์โครงสร้าง
-  pdfDoc.setTitle('');
-  pdfDoc.setAuthor('');
-  pdfDoc.setSubject('');
-  pdfDoc.setKeywords([]);
-  pdfDoc.setProducer('PIXELFORGETH');
-  pdfDoc.setCreator('PIXELFORGETH');
+  // ล้าง Metadata ส่วนเกิน (รวมวันที่สร้าง/แก้ไข) เพื่อลดขนาดไฟล์โครงสร้าง
+  sanitizePdfMetadata(pdfDoc);
 
   const bytes = await pdfDoc.save({ useObjectStreams: true });
   throwIfPdfCancelled(signal);
@@ -251,6 +247,7 @@ async function compressPdfByRasterizing(
       throwIfCancelled();
     }
 
+    sanitizePdfMetadata(outPdf);
     const pdfBytes = await outPdf.save({ useObjectStreams: true });
     throwIfCancelled();
     const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
