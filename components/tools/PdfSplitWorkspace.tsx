@@ -11,6 +11,7 @@ import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
 import { parsePageRanges, rangeLabel } from '@/lib/pdfRanges';
 import { ENCRYPTED_PDF_MESSAGE, isEncryptedPdfError } from '@/lib/pdfErrors';
+import { sanitizePdfMetadata } from '@/lib/pdfMetadata';
 import { PDF_ACCEPT, isPdfFile } from '@/lib/fileTypes';
 import {
   MAX_PDF_LABEL,
@@ -176,6 +177,7 @@ export function PdfSplitWorkspace() {
           pages.map((p) => p - 1)
         );
         copied.forEach((page) => out.addPage(page));
+        sanitizePdfMetadata(out);
 
         const bytes = await out.save({ useObjectStreams: true });
         if (unmountedRef.current) return;

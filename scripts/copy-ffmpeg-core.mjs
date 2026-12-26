@@ -25,7 +25,7 @@ const SRC = 'node_modules/@ffmpeg/core/dist/esm';
 const CORE_FILES = ['ffmpeg-core.js', 'ffmpeg-core.wasm'];
 
 const WORKER_SRC = 'node_modules/@ffmpeg/ffmpeg/dist/esm';
-const WORKER_FILES = ['worker.js', 'const.js', 'errors.js'];
+const WORKER_FILES = ['worker.js', 'const.js', 'errors.js', 'utils.js'];
 
 // @ffmpeg/core does not ship a license file in its npm package, so we keep the
 // texts in /legal and copy them next to the engine files we serve publicly.

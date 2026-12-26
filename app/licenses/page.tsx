@@ -18,13 +18,13 @@ export default function LicensesPage() {
       <LegalSection title="เอนจินและไลบรารีที่ทำงานในเบราว์เซอร์">
         <ul className="space-y-2">
           <li>
-            <strong>@ffmpeg/core 0.12.10</strong> — GPL-2.0-or-later — เอนจิน FFmpeg
+            <strong>@ffmpeg/core 0.13.0</strong> — GPL-2.0-or-later — เอนจิน FFmpeg
             WebAssembly สำหรับประมวลผลวิดีโอ ดู{' '}
             <a href="/legal/FFmpeg-GPL-2.0.txt">ข้อความสัญญาอนุญาต GPL-2.0</a> และ{' '}
             <a href="/legal/FFmpeg-SOURCE-OFFER.txt">ข้อเสนอซอร์สโค้ดต้นฉบับ</a>
           </li>
           <li>
-            <strong>@ffmpeg/ffmpeg 0.12.15</strong> — MIT — ตัวโหลดและ worker ของ FFmpeg
+            <strong>@ffmpeg/ffmpeg 0.13.0</strong> — MIT — ตัวโหลดและ worker ของ FFmpeg
           </li>
           <li>
             <strong>mediabunny 1.66.8</strong> — MPL-2.0 — การแปลงวิดีโอแบบเร็วด้วย WebCodecs
@@ -77,7 +77,7 @@ export default function LicensesPage() {
 
       <LegalSection title="ข้อเสนอซอร์สโค้ด FFmpeg (GPL)">
         <p>
-          เนื่องจาก <strong>@ffmpeg/core 0.12.10</strong> เผยแพร่ภายใต้ GPL-2.0-or-later
+          เนื่องจาก <strong>@ffmpeg/core 0.13.0</strong> เผยแพร่ภายใต้ GPL-2.0-or-later
           ไฟล์เอนจินที่ให้บริการจึงมีข้อความสัญญาอนุญาตและข้อเสนอซอร์สโค้ดแนบไปพร้อมกัน
           ซอร์สโค้ดต้นฉบับของเอนจินหาได้จาก{' '}
           <a href="https://github.com/ffmpegwasm/ffmpeg.wasm" rel="noreferrer">
@@ -85,10 +85,10 @@ export default function LicensesPage() {
           </a>{' '}
           และแพ็กเกจ{' '}
           <a
-            href="https://www.npmjs.com/package/@ffmpeg/core/v/0.12.10"
+            href="https://www.npmjs.com/package/@ffmpeg/core/v/0.13.0"
             rel="noreferrer"
           >
-            @ffmpeg/core 0.12.10
+            @ffmpeg/core 0.13.0
           </a>
           . รายละเอียดข้อเสนอเป็นลายลักษณ์อักษรอยู่ใน{' '}
           <a href="/legal/FFmpeg-SOURCE-OFFER.txt">เอกสารข้อเสนอซอร์สโค้ด</a>
