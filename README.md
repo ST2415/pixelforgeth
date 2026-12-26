@@ -43,7 +43,7 @@ PIXELFORGETH เป็นเว็บแอปพลิเคชันแบบ 
 - ไฟล์ทุกไฟล์ถูกอ่านและประมวลผลในเบราว์เซอร์ผ่าน File/Blob, Canvas, WebAssembly, WebCodecs, `pdf-lib`, `pdfjs-dist` และ `@ffmpeg/ffmpeg`
 - ไม่มี analytics, โฆษณา, คุกกี้ติดตาม หรือ CDN ภายนอก หน้าเว็บและเอนจินทั้งหมดโหลดจากโดเมนเดียวกัน; ฟอนต์ถูกโหลดผ่าน `next/font/google` เฉพาะตอน build แล้ว self-host ให้บริการจากโดเมนเดียวกัน จึงไม่มีคำขอไปยัง Google ตอนใช้งาน
 - รูปภาพทุกไฟล์ถูกวาดลง Canvas ใหม่เพื่อล้าง EXIF/GPS และ Metadata ก่อนบันทึกหรือฝังลง PDF
-- PDF ผลลัพธ์ทุกเครื่องมือ (บีบอัด/รวม/แยกหน้า/แปลงรูปเป็น PDF) จะล้าง Info metadata ทั้งหมด รวม `CreationDate`/`ModDate` และกำหนด `Producer`/`Creator` เป็น `PIXELFORGETH`
+- PDF ผลลัพธ์ทุกเครื่องมือ (บีบอัด/รวม/แยกหน้า/แปลงรูปเป็น PDF) จะล้าง Info metadata ทั้งหมด รวม `CreationDate`/`ModDate`, ลบ XMP `/Metadata` streams, ไฟล์แนบ/Embedded files (`/Names /EmbeddedFiles`, `/AF`, FileAttachment annotations) และ object ที่ไม่ถูกอ้างอิง แล้วกำหนด `Producer`/`Creator` เป็น `PIXELFORGETH`
 - PDF ที่ล็อกด้วยรหัสผ่านจะถูกปฏิเสธ ไม่สร้างไฟล์ผลลัพธ์ที่เสียหาย
 - ตั้งค่า Security Headers และ Content Security Policy (CSP) ไว้ใน `next.config.mjs` โดยปิด `x-powered-by`
 - เกมในหน้าเว็บเก็บความคืบหน้าไว้ใน `localStorage` ของอุปกรณ์เท่านั้น (`pixelforgeth:save:v1`) และเก็บการตั้งค่าเสียง SFX ไว้ที่ `pixelforgeth:sfx:v1`
@@ -136,7 +136,7 @@ npm run start
 - การแยกหน้า PDF ทำงานทีละ 1 ไฟล์ และจำกัดผลลัพธ์ไม่เกิน 200 ไฟล์ต่อรอบ (`MAX_PDF_SPLIT_OUTPUT_FILES`)
 - การรวม PDF จะประมวลผลไฟล์ที่ถูกต้องต่อไปเมื่อพบไฟล์ที่เสียหายหรือถูกล็อกด้วยรหัสผ่าน แล้วสรุปรายชื่อไฟล์ที่ถูกข้าม (จะล้มเหลวทั้งงานก็ต่อเมื่อไม่มีไฟล์ใดรวมได้)
 - โหมด "คงข้อความ & ล้าง Metadata" ของการบีบอัด PDF จะคืนไฟล์ที่ล้าง Metadata แล้วเสมอแม้ขนาดอาจไม่เล็กลง ส่วนโหมดบีบอัดภาพจะลองโหมดโครงสร้างก่อน และหากไม่มีโหมดใดเล็กลงจะคืนไฟล์เดิมพร้อมแจ้งว่าไม่ได้ล้าง Metadata
-- PDF ทุกผลลัพธ์ใช้ `sanitizePdfMetadata` จาก `lib/pdfMetadata.ts` เพื่อลบทุกช่องใน Info dictionary (รวมวันที่สร้าง/แก้ไขและช่องกำหนดเอง) แล้วประทับ `Producer`/`Creator` เป็น `PIXELFORGETH`
+- PDF ทุกผลลัพธ์ใช้ `sanitizePdfMetadata` จาก `lib/pdfMetadata.ts` เพื่อลบทุกช่องใน Info dictionary (รวมวันที่สร้าง/แก้ไขและช่องกำหนดเอง), ลบ XMP metadata streams และไฟล์แนบ/Embedded files ทั้งหมด, กวาด object ที่ไม่ถูกอ้างอิงออกจาก PDF context แล้วประทับ `Producer`/`Creator` เป็น `PIXELFORGETH`
 - การแปลงรูปเป็น PDF ใช้ขนาดพิกเซลเป็นขนาดหน้ากระดาษ (1px = 1pt) และย่อหน้ากระดาษลงตามสัดส่วนหากด้านใดเกิน 14,400 pt
 - งานวิดีโอแบบหลายไฟล์จะทำงานต่อเมื่อบางไฟล์ล้มเหลวและสรุปรายชื่อไฟล์ที่ล้มเหลวเมื่อจบ (ยกเว้นการยกเลิกหรือปัญหาเอนจิน FFmpeg ซึ่งจะหยุดทั้งงาน)
 - GIF ที่สร้างจากวิดีโอต้องยาวไม่เกิน 20 วินาที
@@ -170,7 +170,7 @@ lib/
   previewUrls.ts         คืนหน่วยความจำ blob preview URL
   assetManifest.ts       อ่าน path แฮชของ FFmpeg/PDF.js จาก asset-manifest.json
   pdfPageSize.ts         จำกัดขนาดหน้ากระดาษ PDF สูงสุด 14,400 pt
-  pdfMetadata.ts         ล้าง Info metadata ของ PDF และประทับ Producer/Creator เป็น PIXELFORGETH
+  pdfMetadata.ts         ล้าง Info/XMP metadata และไฟล์แนบของ PDF, กวาด object ที่ไม่ถูกอ้างอิง และประทับ Producer/Creator เป็น PIXELFORGETH
   pdfRanges.ts           parse/format ช่วงหน้า PDF
   turboTranscode.ts      WebCodecs transcoding
   zipHelper.ts           สร้าง ZIP และดาวน์โหลด

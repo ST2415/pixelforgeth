@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { PDFDict, PDFDocument, PDFName } from 'pdf-lib';
+import {
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFRef,
+} from 'pdf-lib';
 import { PDF_METADATA_PRODUCER, sanitizePdfMetadata } from '@/lib/pdfMetadata';
+
+function lookupDict(doc: PDFDocument, value: unknown): PDFDict | undefined {
+  if (!value) return undefined;
+  const resolved = doc.context.lookup(value as PDFRef);
+  return resolved instanceof PDFDict ? resolved : undefined;
+}
 
 describe('sanitizePdfMetadata', () => {
   it('removes all Info entries including dates and custom fields, then stamps PixelForgeth', async () => {
@@ -57,6 +69,158 @@ describe('sanitizePdfMetadata', () => {
     expect(reloaded.getAuthor()).toBeUndefined();
     expect(reloaded.getCreationDate()).toBeUndefined();
     expect(reloaded.getModificationDate()).toBeUndefined();
+    expect(reloaded.getProducer()).toBe(PDF_METADATA_PRODUCER);
+    expect(reloaded.getCreator()).toBe(PDF_METADATA_PRODUCER);
+  });
+
+  it('strips XMP metadata, embedded files, associated files and file attachments without removing regular annotations', async () => {
+    const source = await PDFDocument.create();
+    const page = source.addPage([200, 200]);
+    const { context } = source;
+
+    // XMP metadata streams attached to the catalog and page.
+    source.catalog.set(
+      PDFName.of('Metadata'),
+      context.register(context.stream('SecretCatalogXmpMetadata'))
+    );
+    page.node.set(
+      PDFName.of('Metadata'),
+      context.register(context.stream('SecretPageXmpMetadata'))
+    );
+
+    // Embedded file via pdf-lib's attachment API (also writes /Names and /AF).
+    await source.attach(
+      new TextEncoder().encode('SecretEmbeddedPayload'),
+      'secret-attachment.txt',
+      { mimeType: 'text/plain' }
+    );
+
+    // Materialize the lazy attachment so the loaded doc matches PDFs opened by tools.
+    const sourceBytes = await source.save({ useObjectStreams: false });
+    const doc = await PDFDocument.load(sourceBytes, { updateMetadata: false });
+    const loadedContext = doc.context;
+    const loadedCatalog = doc.catalog;
+    const loadedPage = doc.getPage(0);
+
+    // Keep a non-attachment name tree entry to prove only EmbeddedFiles is removed.
+    const names = lookupDict(
+      doc,
+      loadedCatalog.get(PDFName.of('Names'))
+    );
+    expect(names).toBeInstanceOf(PDFDict);
+    names?.set(PDFName.of('Dests'), loadedContext.obj({ Names: [] }));
+
+    // Page-level associated file.
+    loadedPage.node.set(
+      PDFName.of('AF'),
+      loadedContext.obj([
+        loadedContext.register(
+          loadedContext.stream('SecretPageAssociatedFile')
+        ),
+      ])
+    );
+
+    // FileAttachment annotation with a file spec, embedded payload and appearance.
+    const annotationPayloadRef = loadedContext.register(
+      loadedContext.stream('SecretAnnotationPayload')
+    );
+    const annotationFileSpecRef = loadedContext.register(
+      loadedContext.obj({
+        Type: 'Filespec',
+        F: 'note.txt',
+        UF: 'note.txt',
+        EF: { F: annotationPayloadRef },
+      })
+    );
+    const attachmentAnnot = loadedContext.obj({
+      Type: 'Annot',
+      Subtype: 'FileAttachment',
+      Rect: [10, 10, 30, 30],
+      FS: annotationFileSpecRef,
+    });
+    const appearanceRef = loadedContext.register(
+      loadedContext.stream('SecretAnnotationAppearance')
+    );
+    attachmentAnnot.set(
+      PDFName.of('AP'),
+      loadedContext.obj({ N: appearanceRef })
+    );
+    const attachmentAnnotRef = loadedContext.register(attachmentAnnot);
+
+    const linkAssociatedFileRef = loadedContext.register(
+      loadedContext.stream('SecretLinkAssociatedFile')
+    );
+    const linkAnnotRef = loadedContext.register(
+      loadedContext.obj({
+        Type: 'Annot',
+        Subtype: 'Link',
+        Rect: [0, 0, 20, 20],
+        AF: [linkAssociatedFileRef],
+      })
+    );
+    loadedPage.node.set(
+      PDFName.of('Annots'),
+      loadedContext.obj([attachmentAnnotRef, linkAnnotRef])
+    );
+
+    sanitizePdfMetadata(doc);
+
+    const bytes = await doc.save({ useObjectStreams: false });
+    const raw = new TextDecoder('latin1').decode(bytes);
+    for (const marker of [
+      'SecretCatalogXmpMetadata',
+      'SecretPageXmpMetadata',
+      'SecretPageAssociatedFile',
+      'SecretAnnotationPayload',
+      'SecretAnnotationAppearance',
+      'SecretLinkAssociatedFile',
+    ]) {
+      expect(raw).not.toContain(marker);
+    }
+
+    const reloaded = await PDFDocument.load(bytes, { updateMetadata: false });
+    expect(reloaded.getPageCount()).toBe(1);
+    const reloadedPage = reloaded.getPage(0);
+    expect(reloaded.catalog.get(PDFName.of('Metadata'))).toBeUndefined();
+    expect(reloadedPage.node.get(PDFName.of('Metadata'))).toBeUndefined();
+    expect(reloaded.catalog.get(PDFName.of('AF'))).toBeUndefined();
+    expect(reloadedPage.node.get(PDFName.of('AF'))).toBeUndefined();
+
+    const reloadedNames = lookupDict(
+      reloaded,
+      reloaded.catalog.get(PDFName.of('Names'))
+    );
+    expect(reloadedNames?.has(PDFName.of('EmbeddedFiles'))).toBe(false);
+    expect(reloadedNames?.has(PDFName.of('Dests'))).toBe(true);
+
+    const annotsValue = reloadedPage.node.get(PDFName.of('Annots'));
+    expect(annotsValue).toBeDefined();
+    const annots = reloaded.context.lookup(annotsValue, PDFArray);
+    expect(annots.size()).toBe(1);
+    const keptAnnot = lookupDict(reloaded, annots.get(0));
+    expect(keptAnnot?.get(PDFName.of('Subtype'))?.toString()).toBe('/Link');
+    expect(keptAnnot?.get(PDFName.of('AF'))).toBeUndefined();
+
+    const objects = reloaded.context
+      .enumerateIndirectObjects()
+      .map(([, object]) => object);
+    for (const type of ['/EmbeddedFile', '/Filespec']) {
+      expect(
+        objects.some(
+          (object) =>
+            object instanceof PDFDict &&
+            object.get(PDFName.of('Type'))?.toString() === type
+        )
+      ).toBe(false);
+    }
+    expect(
+      objects.some(
+        (object) =>
+          object instanceof PDFDict &&
+          object.get(PDFName.of('Subtype'))?.toString() === '/FileAttachment'
+      )
+    ).toBe(false);
+
     expect(reloaded.getProducer()).toBe(PDF_METADATA_PRODUCER);
     expect(reloaded.getCreator()).toBe(PDF_METADATA_PRODUCER);
   });
