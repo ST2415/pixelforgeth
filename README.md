@@ -43,6 +43,7 @@ PIXELFORGETH เป็นเว็บแอปพลิเคชันแบบ 
 - ไฟล์ทุกไฟล์ถูกอ่านและประมวลผลในเบราว์เซอร์ผ่าน File/Blob, Canvas, WebAssembly, WebCodecs, `pdf-lib`, `pdfjs-dist` และ `@ffmpeg/ffmpeg`
 - ไม่มี analytics, โฆษณา, คุกกี้ติดตาม หรือ CDN ภายนอก หน้าเว็บและเอนจินทั้งหมดโหลดจากโดเมนเดียวกัน; ฟอนต์ถูกโหลดผ่าน `next/font/google` เฉพาะตอน build แล้ว self-host ให้บริการจากโดเมนเดียวกัน จึงไม่มีคำขอไปยัง Google ตอนใช้งาน
 - รูปภาพทุกไฟล์ถูกวาดลง Canvas ใหม่เพื่อล้าง EXIF/GPS และ Metadata ก่อนบันทึกหรือฝังลง PDF
+- PDF ผลลัพธ์ทุกเครื่องมือ (บีบอัด/รวม/แยกหน้า/แปลงรูปเป็น PDF) จะล้าง Info metadata ทั้งหมด รวม `CreationDate`/`ModDate` และกำหนด `Producer`/`Creator` เป็น `PIXELFORGETH`
 - PDF ที่ล็อกด้วยรหัสผ่านจะถูกปฏิเสธ ไม่สร้างไฟล์ผลลัพธ์ที่เสียหาย
 - ตั้งค่า Security Headers และ Content Security Policy (CSP) ไว้ใน `next.config.mjs` โดยปิด `x-powered-by`
 - เกมในหน้าเว็บเก็บความคืบหน้าไว้ใน `localStorage` ของอุปกรณ์เท่านั้น (`pixelforgeth:save:v1`) และเก็บการตั้งค่าเสียง SFX ไว้ที่ `pixelforgeth:sfx:v1`
@@ -135,6 +136,7 @@ npm run start
 - การแยกหน้า PDF ทำงานทีละ 1 ไฟล์ และจำกัดผลลัพธ์ไม่เกิน 200 ไฟล์ต่อรอบ (`MAX_PDF_SPLIT_OUTPUT_FILES`)
 - การรวม PDF จะประมวลผลไฟล์ที่ถูกต้องต่อไปเมื่อพบไฟล์ที่เสียหายหรือถูกล็อกด้วยรหัสผ่าน แล้วสรุปรายชื่อไฟล์ที่ถูกข้าม (จะล้มเหลวทั้งงานก็ต่อเมื่อไม่มีไฟล์ใดรวมได้)
 - โหมด "คงข้อความ & ล้าง Metadata" ของการบีบอัด PDF จะคืนไฟล์ที่ล้าง Metadata แล้วเสมอแม้ขนาดอาจไม่เล็กลง ส่วนโหมดบีบอัดภาพจะลองโหมดโครงสร้างก่อน และหากไม่มีโหมดใดเล็กลงจะคืนไฟล์เดิมพร้อมแจ้งว่าไม่ได้ล้าง Metadata
+- PDF ทุกผลลัพธ์ใช้ `sanitizePdfMetadata` จาก `lib/pdfMetadata.ts` เพื่อลบทุกช่องใน Info dictionary (รวมวันที่สร้าง/แก้ไขและช่องกำหนดเอง) แล้วประทับ `Producer`/`Creator` เป็น `PIXELFORGETH`
 - การแปลงรูปเป็น PDF ใช้ขนาดพิกเซลเป็นขนาดหน้ากระดาษ (1px = 1pt) และย่อหน้ากระดาษลงตามสัดส่วนหากด้านใดเกิน 14,400 pt
 - งานวิดีโอแบบหลายไฟล์จะทำงานต่อเมื่อบางไฟล์ล้มเหลวและสรุปรายชื่อไฟล์ที่ล้มเหลวเมื่อจบ (ยกเว้นการยกเลิกหรือปัญหาเอนจิน FFmpeg ซึ่งจะหยุดทั้งงาน)
 - GIF ที่สร้างจากวิดีโอต้องยาวไม่เกิน 20 วินาที
@@ -168,6 +170,7 @@ lib/
   previewUrls.ts         คืนหน่วยความจำ blob preview URL
   assetManifest.ts       อ่าน path แฮชของ FFmpeg/PDF.js จาก asset-manifest.json
   pdfPageSize.ts         จำกัดขนาดหน้ากระดาษ PDF สูงสุด 14,400 pt
+  pdfMetadata.ts         ล้าง Info metadata ของ PDF และประทับ Producer/Creator เป็น PIXELFORGETH
   pdfRanges.ts           parse/format ช่วงหน้า PDF
   turboTranscode.ts      WebCodecs transcoding
   zipHelper.ts           สร้าง ZIP และดาวน์โหลด
@@ -197,11 +200,11 @@ Workflow ใน `.github/workflows/ci.yml` จะรันชุดคำสั�
 
 หลัง deploy ขึ้น production แล้ว ให้ตรวจตามรอบต่อไปนี้ และบันทึกผลไว้ใน PR หรือ release notes:
 
-1. **รายสัปดาห์ — Dependabot และ CI:** ตรวจ Dependabot alerts/PRs (`.github/dependabot.yml` ตั้งให้ตรวจ `npm` และ GitHub Actions ทุกวันจันทร์) รอ CI ผ่านทั้ง lint, typecheck, test, build และ `npm audit --omit=dev --audit-level=high` ก่อน merge; หากมีช่องโหว่ระดับ high/critical ให้อัปเดตและ deploy แก้ไขโดยเร็ว
+1. **รายสัปดาห์ — Dependabot และ CI:** ตรวจ Dependabot alerts/PRs (`.github/dependabot.yml` ตั้งให้ตรวจ `npm` และ GitHub Actions ทุกวันจันทร์) รอ CI ผ่านทั้ง lint, typecheck, test, build และ `npm audit --omit=dev --audit-level=high` ก่อน merge; หากมีช่องโหว่ระดับ high/critical ให้อัปเดตและ deploy แก้ไขโดยเร็ว — Dependabot ตั้ง ignore major ของ `tailwindcss` (ต้องย้ายไป `@tailwindcss/postcss` ก่อน) และ `typescript` (รอ `eslint-config-next` รองรับ TypeScript 7) ไว้แล้วจนกว่าจะมี PR migration เฉพาะ
 2. **รายเดือน — ตรวจสอบ dependencies และความปลอดภัย:** รัน `npm audit --omit=dev --audit-level=high`, `npm outdated` และตรวจ GitHub Secret scanning / Dependabot alerts; ทบทวนว่าไม่มีคำขอภายนอก (analytics/CDN) หลุดเข้ามา และตรวจว่า `main` ยังถูก protect ด้วย required CI
 3. **ทุกครั้งที่อัปเกรด `@ffmpeg/core`, `@ffmpeg/ffmpeg`, `pdfjs-dist` หรือ `mediabunny`:** ทำตามลำดับนี้ก่อน merge/deploy
    - `npm ci && npm run build` แล้วตรวจว่า `public/asset-manifest.json` มี hash ใหม่ และ `/legal/FFmpeg-GPL-2.0.txt`, `/legal/FFmpeg-SOURCE-OFFER.txt` ยังถูกคัดลอกครบ
-   - ตรวจไฟล์ใต้ `/ffmpeg/<hash>/*` และ `/pdfjs/<hash>/*` ว่าโหลดได้ 200, เป็น `public, max-age=31536000, immutable`, และหน้าเว็บไม่สร้างคำขอไป `/ffmpeg` หรือ `/pdfjs` แบบไม่มี hash (ยกเว้นกรณี fallback)
+   - ตรวจไฟล์ใต้ `/ffmpeg/<hash>/*` และ `/pdfjs/<hash>/*` ว่าโหลดได้ 200, เป็น `public, max-age=31536000, immutable`, และหน้าเว็บไม่สร้างคำขอไป `/ffmpeg` หรือ `/pdfjs` แบบไม่มี hash (ยกเว้นกรณี fallback) — หาก `@ffmpeg/ffmpeg` worker import ไฟล์ย่อยเพิ่ม ให้เพิ่มไฟล์นั้นใน `WORKER_FILES` ของ `scripts/copy-ffmpeg-core.mjs` (มี unit test `ffmpegWorkerAssets` ตรวจสอบรายการ import)
    - ทดสอบ smoke บน `npm run start` (หรือ preview URL): PDF compress, merge, split, img-to-pdf และ video compress, trim, convert กับไฟล์ตัวอย่างจริง รวมถึงกรณียกเลิกงาน PDF และตรวจ Console/CSP ว่าไม่มี violation
    - ตรวจสัญญาอนุญาตของ dependency ที่เปลี่ยน (`npm ls <package>`, `THIRD_PARTY_NOTICES.md`, `/licenses`, `/legal`) และอัปเดตเอกสารหากเวอร์ชันหรือข้อความสัญญาอนุญาตเปลี่ยน
 4. **หลัง deploy ทุกครั้ง:** ตรวจ `/`, `/image/compress`, `/asset-manifest.json`, `/robots.txt`, `/sitemap.xml` และหน้า legal ว่าตอบ 200; ตรวจ headers `Content-Security-Policy`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`, ไม่มี `X-Powered-By`, และไฟล์แฮชมี `Cache-Control: public, max-age=31536000, immutable`; ตรวจว่ามี Console error หรือ CSP violation หรือไม่

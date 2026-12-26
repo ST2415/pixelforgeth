@@ -47,13 +47,13 @@ export default function LegalPageRoute() {
         <p>รายการหลักที่ใช้งานหรือรวมอยู่ในเว็บไซต์:</p>
         <ul className="space-y-1">
           <li>
-            <strong>@ffmpeg/core 0.12.10</strong> — GPL-2.0-or-later (เอนจิน FFmpeg WebAssembly
+            <strong>@ffmpeg/core 0.13.0</strong> — GPL-2.0-or-later (เอนจิน FFmpeg WebAssembly
             สำหรับประมวลผลวิดีโอ) ดู{' '}
             <a href="/legal/FFmpeg-GPL-2.0.txt">ข้อความสัญญาอนุญาต GPL-2.0</a> และ{' '}
             <a href="/legal/FFmpeg-SOURCE-OFFER.txt">ข้อเสนอซอร์สโค้ดต้นฉบับ</a>
           </li>
           <li>
-            <strong>@ffmpeg/ffmpeg 0.12.15</strong> — MIT (ตัวโหลดและ worker ของ FFmpeg)
+            <strong>@ffmpeg/ffmpeg 0.13.0</strong> — MIT (ตัวโหลดและ worker ของ FFmpeg)
           </li>
           <li>
             <strong>mediabunny 1.66.8</strong> — MPL-2.0 (การแปลงวิดีโอด้วย WebCodecs)
