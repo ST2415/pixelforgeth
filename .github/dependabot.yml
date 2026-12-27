@@ -23,7 +23,7 @@ updates:
         update-types: [version-update:semver-major]
       - dependency-name: pdfjs-dist
         update-types: [version-update:semver-major]
-      # TypeScript 7 is not yet supported by eslint-config-next 16 (peer <6.1.0).
+      # TypeScript 7 is not yet supported by eslint-config-next 16 / typescript-eslint 8 (peer <6.1.0).
       - dependency-name: typescript
         update-types: [version-update:semver-major]
 
