@@ -331,7 +331,7 @@ export function VideoTrimWorkspace() {
                 const next = Number(e.target.value);
                 setStartSec(Number.isFinite(next) && next >= 0 ? next : 0);
               }}
-              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none"
+              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-hidden"
             />
           </div>
 
@@ -350,7 +350,7 @@ export function VideoTrimWorkspace() {
                 const next = Number(e.target.value);
                 setEndSec(Number.isFinite(next) && next >= 0 ? next : 0);
               }}
-              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none"
+              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-hidden"
             />
           </div>
         </div>
