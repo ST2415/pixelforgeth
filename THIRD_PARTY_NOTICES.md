@@ -23,7 +23,7 @@ texts for the components shipped as static files are also copied next to those f
 | [Next.js](https://nextjs.org/) | MIT |
 | [React](https://react.dev/) / React DOM | MIT |
 | [Tailwind CSS](https://tailwindcss.com/) | MIT |
-| [PostCSS](https://postcss.org/) / Autoprefixer | MIT |
+| [PostCSS](https://postcss.org/) | MIT |
 | [TypeScript](https://www.typescriptlang.org/) | Apache-2.0 |
 
 ## Fonts

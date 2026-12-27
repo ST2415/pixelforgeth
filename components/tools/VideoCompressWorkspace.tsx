@@ -391,7 +391,7 @@ export function VideoCompressWorkspace() {
                 playClick();
                 setMaxWidth(Number(e.target.value));
               }}
-              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none"
+              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-hidden"
             >
               <option value={0}>ขนาดต้นฉบับ (Original)</option>
               <option value={1920}>Full HD (1920px)</option>
@@ -414,7 +414,7 @@ export function VideoCompressWorkspace() {
                 setMode(next);
                 if (next === 'compat') warmUpFfmpeg();
               }}
-              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none"
+              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-hidden"
             >
               <option value="auto">⚡ อัตโนมัติ (แนะนำ) — ใช้ตัวเข้ารหัสของเบราว์เซอร์/การ์ดจอ เร็วกว่าหลายเท่า</option>
               <option value="compat">เข้ากันได้ — ใช้ FFmpeg (ช้ากว่ามาก แต่ใช้ได้ทุกเบราว์เซอร์)</option>
@@ -438,7 +438,7 @@ export function VideoCompressWorkspace() {
                 playClick();
                 setEncodeSpeed(e.target.value);
               }}
-              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none"
+              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-hidden"
             >
               <option value="ultrafast">เร็วที่สุด (ไฟล์ใหญ่ขึ้นราว 20-40%)</option>
               <option value="veryfast">เร็ว (แนะนำ)</option>

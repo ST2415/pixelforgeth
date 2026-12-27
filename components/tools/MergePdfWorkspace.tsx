@@ -181,7 +181,7 @@ export function MergePdfWorkspace() {
             disabled={isCrafting}
             onChange={(e) => setOutputName(e.target.value)}
             placeholder="merged_forged.pdf"
-            className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none"
+            className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-hidden"
           />
         </div>
 

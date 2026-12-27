@@ -525,7 +525,7 @@ export function PdfCompressWorkspace() {
                 playClick();
                 setMode(e.target.value as PdfCompressMode);
               }}
-              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none"
+              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-hidden"
             >
               <option value="rasterize">บีบอัดภาพในแต่ละหน้า (ลดขนาดได้มาก)</option>
               <option value="structure">คงข้อความ & ล้าง Metadata (ไม่แปลงเป็นภาพ)</option>
@@ -564,7 +564,7 @@ export function PdfCompressWorkspace() {
                 playClick();
                 setScale(Number(e.target.value));
               }}
-              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none disabled:opacity-40"
+              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-hidden disabled:opacity-40"
             >
               <option value={1}>ประหยัดสูงสุด (1.0x)</option>
               <option value={1.25}>สมดุล (1.25x — แนะนำ)</option>
