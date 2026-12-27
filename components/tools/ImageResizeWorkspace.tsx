@@ -233,7 +233,7 @@ export function ImageResizeWorkspace() {
     (format === 'keep' &&
       (files.length === 0 || files.some((f) => sameFormatMime(f) !== 'image/png')));
   const numberInput =
-    'w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none';
+    'w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-hidden';
 
   return (
     <div className="space-y-6">
@@ -463,7 +463,7 @@ export function ImageResizeWorkspace() {
               value={format}
               disabled={isCrafting}
               onChange={(e) => setFormat(e.target.value as FormatChoice)}
-              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none"
+              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-hidden"
             >
               <option value="keep">เหมือนไฟล์เดิม</option>
               <option value="image/jpeg">{MIME_LABEL['image/jpeg']}</option>

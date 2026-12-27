@@ -47,7 +47,7 @@ export default function LicensesPage() {
       <LegalSection title="เฟรมเวิร์กและเครื่องมือพัฒนา">
         <ul className="space-y-1">
           <li>
-            <strong>Next.js, React, React DOM, Tailwind CSS, PostCSS, Autoprefixer</strong> — MIT
+            <strong>Next.js, React, React DOM, Tailwind CSS, PostCSS</strong> — MIT
           </li>
           <li>
             <strong>TypeScript</strong> — Apache-2.0

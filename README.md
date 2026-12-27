@@ -54,7 +54,7 @@ PIXELFORGETH เป็นเว็บแอปพลิเคชันแบบ 
 ## เทคโนโลยีที่ใช้
 
 - [Next.js 16](https://nextjs.org/) (App Router, webpack build) + React 19 + TypeScript
-- Tailwind CSS
+- Tailwind CSS 4 ผ่าน `@tailwindcss/postcss` (ตั้งค่าใน `postcss.config.mjs` และโหลด `tailwind.config.ts` ด้วย `@config` ใน `app/globals.css`; ค่า line-height ของ `text-*` ถูกตรึงใน `@theme` และ base rules อยู่ใน `@layer base` เพื่อรักษา layout เดิม)
 - `@ffmpeg/core` / `@ffmpeg/ffmpeg` (WebAssembly) สำหรับงานวิดีโอ
 - `mediabunny` (WebCodecs) สำหรับโหมด Turbo
 - `pdf-lib` และ `pdfjs-dist` สำหรับงาน PDF
@@ -200,7 +200,7 @@ Workflow ใน `.github/workflows/ci.yml` จะรันชุดคำสั�
 
 หลัง deploy ขึ้น production แล้ว ให้ตรวจตามรอบต่อไปนี้ และบันทึกผลไว้ใน PR หรือ release notes:
 
-1. **รายสัปดาห์ — Dependabot และ CI:** ตรวจ Dependabot alerts/PRs (`.github/dependabot.yml` ตั้งให้ตรวจ `npm` และ GitHub Actions ทุกวันจันทร์) รอ CI ผ่านทั้ง lint, typecheck, test, build และ `npm audit --omit=dev --audit-level=high` ก่อน merge; หากมีช่องโหว่ระดับ high/critical ให้อัปเดตและ deploy แก้ไขโดยเร็ว — Dependabot ตั้ง ignore major ของ `tailwindcss` (ต้องย้ายไป `@tailwindcss/postcss` ก่อน) และ `typescript` (รอ `eslint-config-next` รองรับ TypeScript 7) ไว้แล้วจนกว่าจะมี PR migration เฉพาะ
+1. **รายสัปดาห์ — Dependabot และ CI:** ตรวจ Dependabot alerts/PRs (`.github/dependabot.yml` ตั้งให้ตรวจ `npm` และ GitHub Actions ทุกวันจันทร์) รอ CI ผ่านทั้ง lint, typecheck, test, build และ `npm audit --omit=dev --audit-level=high` ก่อน merge; หากมีช่องโหว่ระดับ high/critical ให้อัปเดตและ deploy แก้ไขโดยเร็ว — Dependabot ตั้ง ignore major ของ `@ffmpeg/core`, `@ffmpeg/ffmpeg`, `pdfjs-dist` (ต้องอัปเกรดพร้อม smoke test ตามข้อ 3) และ `typescript` (รอ `eslint-config-next` รองรับ TypeScript 7) ไว้แล้วจนกว่าจะมี PR migration เฉพาะ
 2. **รายเดือน — ตรวจสอบ dependencies และความปลอดภัย:** รัน `npm audit --omit=dev --audit-level=high`, `npm outdated` และตรวจ GitHub Secret scanning / Dependabot alerts; ทบทวนว่าไม่มีคำขอภายนอก (analytics/CDN) หลุดเข้ามา และตรวจว่า `main` ยังถูก protect ด้วย required CI
 3. **ทุกครั้งที่อัปเกรด `@ffmpeg/core`, `@ffmpeg/ffmpeg`, `pdfjs-dist` หรือ `mediabunny`:** ทำตามลำดับนี้ก่อน merge/deploy
    - `npm ci && npm run build` แล้วตรวจว่า `public/asset-manifest.json` มี hash ใหม่ และ `/legal/FFmpeg-GPL-2.0.txt`, `/legal/FFmpeg-SOURCE-OFFER.txt` ยังถูกคัดลอกครบ
