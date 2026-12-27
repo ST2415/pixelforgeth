@@ -230,7 +230,7 @@ export function CompressWorkspace() {
                 playClick();
                 setMaxWidth(Number(e.target.value));
               }}
-              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none"
+              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-hidden"
             >
               <option value={0}>ขนาดต้นฉบับ (Original Width)</option>
               <option value={1920}>Full HD (1920px)</option>
@@ -253,7 +253,7 @@ export function CompressWorkspace() {
                 playClick();
                 setOutputFormat(e.target.value as OutputFormat);
               }}
-              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-none"
+              className="w-full bg-[#272937] text-white text-sm px-3 py-2.5 border-2 border-[#36384a] focus:border-[#ffd780] focus:outline-hidden"
             >
               <option value="original">คงนามสกุลเดิม (Keep Original)</option>
               <option value="image/webp">WebP (แนะนำสำหรับเว็บ เบาที่สุด)</option>

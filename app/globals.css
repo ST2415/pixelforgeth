@@ -1,45 +1,67 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+@config "../tailwind.config.ts";
 
-:root {
-  --bg-main: #1d1f29;
-  --bg-surface: #222431;
-  --bg-card: #272937;
-  --border-pixel: #36384a;
-  --border-highlight: #4f526b;
-  --border-dark: #111218;
-  --accent-gold: #ffd780;
-  --accent-blue: #42a5f5;
-  --accent-mint: #7ee4e3;
-  --accent-green: #99ff88;
-  --text-primary: #ffffff;
-  --text-muted: #a7b1c1;
+/*
+ * Keep the pre-v4 absolute line heights on text-* utilities so nested badges,
+ * pixel-font labels and custom-sized controls keep their intrinsic line boxes.
+ * Explicit leading-* utilities still apply through Tailwind's --tw-leading.
+ */
+@theme {
+  --text-xs--line-height: 1rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl--line-height: 2rem;
+  --text-3xl--line-height: 2.25rem;
+  --text-4xl--line-height: 2.5rem;
 }
 
-* {
-  border-radius: 0px !important;
-  box-sizing: border-box;
-}
+@layer base {
+  :root {
+    --bg-main: #1d1f29;
+    --bg-surface: #222431;
+    --bg-card: #272937;
+    --border-pixel: #36384a;
+    --border-highlight: #4f526b;
+    --border-dark: #111218;
+    --accent-gold: #ffd780;
+    --accent-blue: #42a5f5;
+    --accent-mint: #7ee4e3;
+    --accent-green: #99ff88;
+    --text-primary: #ffffff;
+    --text-muted: #a7b1c1;
+  }
 
-html,
-body {
-  margin: 0;
-  padding: 0;
-  min-height: 100vh;
-  background-color: var(--bg-main);
-  color: var(--text-primary);
-  font-family: var(--font-thai), var(--font-prompt), sans-serif;
-  background-image:
-    radial-gradient(circle at 50% 0%, rgba(255, 215, 128, 0.08) 0%, transparent 55%),
-    linear-gradient(to right, rgba(54, 56, 74, 0.28) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(54, 56, 74, 0.28) 1px, transparent 1px);
-  background-size: 100% 100%, 24px 24px, 24px 24px;
-}
+  * {
+    border-radius: 0px !important;
+    box-sizing: border-box;
+  }
 
-a {
-  color: inherit;
-  text-decoration: none;
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
+    background-color: var(--bg-main);
+    color: var(--text-primary);
+    font-family: var(--font-thai), var(--font-prompt), sans-serif;
+    background-image:
+      radial-gradient(circle at 50% 0%, rgba(255, 215, 128, 0.08) 0%, transparent 55%),
+      linear-gradient(to right, rgba(54, 56, 74, 0.28) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(54, 56, 74, 0.28) 1px, transparent 1px);
+    background-size: 100% 100%, 24px 24px, 24px 24px;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  ::placeholder {
+    color: #9ca3af;
+    opacity: 1;
+  }
 }
 
 .font-pixel {
@@ -481,6 +503,23 @@ a {
   box-shadow: 0px 0px 0px var(--border-dark);
 }
 
+/*
+ * The pixel button classes are unlayered so their padding and colors keep
+ * winning over base utilities as in Tailwind 3. Responsive text utilities
+ * used to come later in the v3 output, so restore that precedence at sm+.
+ */
+@media (min-width: 40rem) {
+  .pixel-btn-gold[class~="sm:text-base"],
+  .pixel-btn-secondary[class~="sm:text-base"] {
+    font-size: 1rem;
+  }
+
+  .pixel-btn-gold[class~="sm:text-sm"],
+  .pixel-btn-secondary[class~="sm:text-sm"] {
+    font-size: 0.875rem;
+  }
+}
+
 .pf-footer {
   background-color: var(--bg-surface);
   border-top: 4px solid var(--border-pixel);
@@ -562,13 +601,15 @@ a {
   --accent-violet: #c792ff;
 }
 
-:focus-visible {
-  outline: 3px solid var(--accent-gold);
-  outline-offset: 2px;
-}
+@layer base {
+  :focus-visible {
+    outline: 3px solid var(--accent-gold);
+    outline-offset: 2px;
+  }
 
-.rpg-window:focus-visible {
-  outline-offset: 4px;
+  .rpg-window:focus-visible {
+    outline-offset: 4px;
+  }
 }
 
 /* ---------- Page scene change (plays on every route change) ---------- */
