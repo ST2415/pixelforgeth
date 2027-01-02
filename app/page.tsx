@@ -7,7 +7,7 @@ import { QuestCard } from '@/components/game/QuestCard';
 export const metadata: Metadata = {
   title: 'PIXELFORGETH — โรงตีเหล็กจัดการไฟล์สารพัดประโยชน์ (รูปภาพ, PDF, วิดีโอ)',
   description:
-    'รวมเครื่องมือย่อขนาดรูปภาพ แปลงไฟล์ รวม PDF และตัดต่อวิดีโอในธีมเกม RPG พิกเซล 16-bit ทำงานบนเบราว์เซอร์ 100% ปลอดภัยและเป็นส่วนตัว',
+    'รวมเครื่องมือย่อขนาดรูปภาพ แปลงไฟล์ รวม PDF และตัดต่อวิดีโอในธีมเกม RPG พิกเซล 16-bit ทำงานบนเบราว์เซอร์ของคุณ ไม่ส่งเนื้อหาไฟล์ขึ้นเซิร์ฟเวอร์',
 };
 
 export default function HomeLobbyPage() {

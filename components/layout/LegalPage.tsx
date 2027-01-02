@@ -1,4 +1,5 @@
 import React from 'react';
+import { LEGAL_REVISION_DATE } from '@/lib/legal';
 
 interface LegalPageProps {
   eyebrow: string;
@@ -13,7 +14,7 @@ export function LegalPage({
   eyebrow,
   title,
   intro,
-  updated = '21 ธันวาคม 2026',
+  updated = LEGAL_REVISION_DATE,
   children,
 }: LegalPageProps) {
   return (

@@ -14,9 +14,9 @@ export class FfmpegEngineError extends Error {
 export function explainEngineError(err: unknown): string | null {
   if (!(err instanceof FfmpegEngineError)) return null;
   if (err.missing.length > 0) {
-    return `ไม่พบไฟล์เอนจินวิดีโอบนเซิร์ฟเวอร์: ${err.missing.join(', ')} — รัน npm install (หรือ npm run postinstall) เพื่อคัดลอกไฟล์ แล้วรีสตาร์ต dev server จากนั้นรีเฟรชหน้านี้`;
+    return 'เอนจินวิดีโอไม่พร้อมใช้งานบนเซิร์ฟเวอร์นี้ กรุณาลองรีเฟรชหน้าใหม่ภายหลัง หรือติดต่อผู้ดูแลเว็บไซต์หากยังพบปัญหา';
   }
-  return 'เอนจิน FFmpeg เริ่มทำงานไม่สำเร็จ (อาจดาวน์โหลดไฟล์ไม่ครบ เบราว์เซอร์ไม่รองรับ WebAssembly หรือใช้เวลานานเกิน 2 นาที) ตรวจสอบการเชื่อมต่อและไฟล์ใต้ public/ffmpeg/<hash> กับ public/asset-manifest.json แล้วรีเฟรชหน้าและลองใหม่';
+  return 'เอนจิน FFmpeg เริ่มทำงานไม่สำเร็จ (เบราว์เซอร์อาจไม่รองรับ WebAssembly หรือใช้เวลานานเกิน 2 นาที) กรุณารีเฟรชหน้าแล้วลองใหม่อีกครั้ง';
 }
 
 /** Reads an unknown thrown value as text for error classification. */

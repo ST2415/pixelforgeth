@@ -47,11 +47,11 @@ export const TOOLS_LIST: ToolItem[] = [
     href: '/image/compress',
     titleTh: 'ย่อขนาดรูปภาพ',
     titleEn: 'COMPRESS IMAGE',
-    description: 'บีบอัดไฟล์ JPG, PNG, WebP ลดน้ำหนักไฟล์สูงสุด 80% โดยยังคงความคมชัด',
+    description: 'บีบอัดไฟล์ JPG, PNG, WebP ด้วย Canvas พร้อมเลือกคุณภาพและความกว้างสูงสุดก่อนบันทึก',
     category: 'image',
     status: 'ACTIVE',
     acceptTypes: 'JPG, PNG, WebP',
-    badgeText: '100% READY',
+    badgeText: 'READY',
   },
   {
     id: 'image-convert',
@@ -62,7 +62,7 @@ export const TOOLS_LIST: ToolItem[] = [
     category: 'image',
     status: 'ACTIVE',
     acceptTypes: 'JPG, PNG, WebP',
-    badgeText: '100% READY',
+    badgeText: 'READY',
   },
   {
     id: 'image-resize',
@@ -73,7 +73,7 @@ export const TOOLS_LIST: ToolItem[] = [
     category: 'image',
     status: 'ACTIVE',
     acceptTypes: 'JPG, PNG, WebP',
-    badgeText: '100% READY',
+    badgeText: 'READY',
   },
   {
     id: 'pdf-merge',
@@ -84,7 +84,7 @@ export const TOOLS_LIST: ToolItem[] = [
     category: 'pdf',
     status: 'ACTIVE',
     acceptTypes: 'PDF',
-    badgeText: '100% READY',
+    badgeText: 'READY',
   },
   {
     id: 'pdf-split',
@@ -95,7 +95,7 @@ export const TOOLS_LIST: ToolItem[] = [
     category: 'pdf',
     status: 'ACTIVE',
     acceptTypes: 'PDF',
-    badgeText: '100% READY',
+    badgeText: 'READY',
   },
   {
     id: 'pdf-img-to-pdf',
@@ -106,18 +106,18 @@ export const TOOLS_LIST: ToolItem[] = [
     category: 'pdf',
     status: 'ACTIVE',
     acceptTypes: 'JPG, PNG, WebP',
-    badgeText: '100% READY',
+    badgeText: 'READY',
   },
   {
     id: 'video-trim',
     href: '/video/trim',
     titleTh: 'ตัดช่วงวิดีโอ',
     titleEn: 'TRIM VIDEO',
-    description: 'ตัดเลือกเฉพาะช่วงเวลาไฮไลต์ของวิดีโอในเบราว์เซอร์แบบไม่เสียคุณภาพ',
+    description: 'ตัดเลือกเฉพาะช่วงเวลาที่ต้องการของวิดีโอในเบราว์เซอร์',
     category: 'video',
     status: 'ACTIVE',
     acceptTypes: 'MP4, WebM, MOV',
-    badgeText: '100% READY',
+    badgeText: 'READY',
   },
   {
     id: 'video-convert',
@@ -128,7 +128,7 @@ export const TOOLS_LIST: ToolItem[] = [
     category: 'video',
     status: 'ACTIVE',
     acceptTypes: 'MP4, WebM',
-    badgeText: '100% READY',
+    badgeText: 'READY',
   },
   {
     id: 'pdf-compress',
@@ -139,7 +139,7 @@ export const TOOLS_LIST: ToolItem[] = [
     category: 'pdf',
     status: 'ACTIVE',
     acceptTypes: 'PDF',
-    badgeText: '100% READY',
+    badgeText: 'READY',
   },
   {
     id: 'video-compress',
@@ -150,7 +150,7 @@ export const TOOLS_LIST: ToolItem[] = [
     category: 'video',
     status: 'ACTIVE',
     acceptTypes: 'MP4, WebM, MOV',
-    badgeText: '100% READY',
+    badgeText: 'READY',
   },
 ];
 

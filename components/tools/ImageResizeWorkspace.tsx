@@ -66,6 +66,7 @@ export function ImageResizeWorkspace() {
 
   const { playClick, playHammer, playLevelUp } = useSound();
   const unmountedRef = useUnmountRef();
+  const cancelledRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -162,30 +163,27 @@ export function ImageResizeWorkspace() {
     setErrors([]);
     setGpsCleaned(0);
     setUnchangedCount(0);
+    cancelledRef.current = false;
 
     const results: ForgedLootItem[] = [];
     const failed: string[] = [];
     let gpsCount = 0;
     let unchanged = 0;
-    const abortIfUnmounted = () => {
-      if (!unmountedRef.current) return false;
-      revokePreviewUrls(results);
-      return true;
-    };
+    const stopped = () => unmountedRef.current || cancelledRef.current;
 
     for (let i = 0; i < files.length; i++) {
-      if (abortIfUnmounted()) return;
+      if (stopped()) break;
       const file = files[i];
       try {
         const hadGps = await hasExifGps(file);
-        if (abortIfUnmounted()) return;
+        if (stopped()) break;
         const mime: OutputMime = format === 'keep' ? sameFormatMime(file) : format;
         const forged = await forgeImage(file, {
           mime,
           quality: quality / 100,
           resolveSize,
         });
-        if (abortIfUnmounted()) return;
+        if (stopped()) break;
 
         if (hadGps) gpsCount += 1;
         const resized =
@@ -209,20 +207,36 @@ export function ImageResizeWorkspace() {
         });
         playHammer();
       } catch (err) {
-        if (abortIfUnmounted()) return;
+        if (stopped()) break;
         failed.push(err instanceof Error ? err.message : `ปรับขนาด "${file.name}" ไม่สำเร็จ`);
       }
-      if (abortIfUnmounted()) return;
+      if (stopped()) break;
       setProgress(Math.round(((i + 1) / files.length) * 100));
     }
 
-    if (abortIfUnmounted()) return;
+    if (unmountedRef.current) {
+      revokePreviewUrls(results);
+      return;
+    }
+    if (cancelledRef.current) {
+      revokePreviewUrls(results);
+      setLootItems([]);
+      setErrors(['ยกเลิกงานแล้ว']);
+      setGpsCleaned(0);
+      setUnchangedCount(0);
+      setIsCrafting(false);
+      return;
+    }
     setErrors(failed);
     setGpsCleaned(gpsCount);
     setUnchangedCount(unchanged);
     setLootItems(results);
     setIsCrafting(false);
     if (results.length > 0) playLevelUp();
+  };
+
+  const handleCancel = () => {
+    cancelledRef.current = true;
   };
 
   // Quality only applies to lossy output formats (JPG/WebP), including "keep"
@@ -509,7 +523,7 @@ export function ImageResizeWorkspace() {
         </button>
       </div>
 
-      {isCrafting && <PixelProgressBar progress={progress} />}
+      {isCrafting && <PixelProgressBar progress={progress} onCancel={handleCancel} />}
 
       {!isCrafting && lootItems.length > 0 && unchangedCount > 0 && (
         <ToolNotice>

@@ -1,6 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { LegalPage, LegalSection } from '@/components/layout/LegalPage';
+import {
+  LEGAL_ADDRESS_PLACEHOLDER,
+  LEGAL_CONTACTS,
+  LEGAL_CONTROLLER_PLACEHOLDER,
+} from '@/lib/legal';
 
 export const metadata: Metadata = {
   title: 'นโยบายความเป็นส่วนตัว (Privacy Policy)',
@@ -68,18 +73,42 @@ export default function PrivacyPage() {
         </p>
       </LegalSection>
 
-      <LegalSection title="5. การเปลี่ยนแปลงและการติดต่อ">
+      <LegalSection title="5. ผู้ควบคุมข้อมูลส่วนบุคคลและช่องทางติดต่อ">
+        <p>
+          ผู้ควบคุมข้อมูลส่วนบุคคล (Data Controller):{' '}
+          <strong>{LEGAL_CONTROLLER_PLACEHOLDER}</strong>
+          <br />
+          ที่อยู่ติดต่อ: <strong>{LEGAL_ADDRESS_PLACEHOLDER}</strong>
+        </p>
+        <ul className="space-y-1">
+          <li>
+            คำขอใช้สิทธิหรือสอบถามเรื่องข้อมูลส่วนบุคคล:{' '}
+            <a href={`mailto:${LEGAL_CONTACTS.privacy}`}>{LEGAL_CONTACTS.privacy}</a>
+          </li>
+          <li>
+            ความช่วยเหลือด้านการใช้งาน:{' '}
+            <a href={`mailto:${LEGAL_CONTACTS.support}`}>{LEGAL_CONTACTS.support}</a>
+          </li>
+          <li>
+            แจ้งการใช้งานในทางที่ผิด (Abuse):{' '}
+            <a href={`mailto:${LEGAL_CONTACTS.abuse}`}>{LEGAL_CONTACTS.abuse}</a>
+          </li>
+        </ul>
+        <p>
+          ข้อมูลผู้ควบคุมและช่องทางอีเมลด้านบนเป็นโครงร่างสำหรับการเปิดบริการ (placeholder)
+          จะต้องได้รับการยืนยันก่อนประกาศใช้จริง
+        </p>
+      </LegalSection>
+
+      <LegalSection title="6. การเปลี่ยนแปลงนโยบาย">
         <p>
           หากนโยบายนี้มีการเปลี่ยนแปลง เราจะปรับปรุงหน้านี้และวันที่อัปเดตล่าสุดด้านบน
           หากมีคำถามเกี่ยวกับความเป็นส่วนตัวหรือพบปัญหาด้านความปลอดภัย
-          กรุณาติดต่อผ่าน{' '}
-          <a
-            href="https://github.com/ST2415/pixelforgeth"
-            rel="noreferrer"
-          >
-            GitHub Repository
-          </a>{' '}
-          หรือดูวิธีรายงานช่องโหว่ได้ที่{' '}
+          สามารถติดต่อได้ที่{' '}
+          <a href={`mailto:${LEGAL_CONTACTS.privacy}`}>{LEGAL_CONTACTS.privacy}</a>{' '}
+          หรือ{' '}
+          <a href={`mailto:${LEGAL_CONTACTS.abuse}`}>{LEGAL_CONTACTS.abuse}</a>{' '}
+          และดูวิธีรายงานช่องโหว่ได้ที่{' '}
           <Link href="/legal">หน้าลิขสิทธิ์และกฎหมาย</Link> และดู{' '}
           <Link href="/licenses">สัญญาอนุญาตซอฟต์แวร์บุคคลที่สาม</Link>
         </p>

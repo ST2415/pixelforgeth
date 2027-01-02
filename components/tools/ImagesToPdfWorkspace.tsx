@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useRef, useState } from 'react';
-import { PDFDocument } from 'pdf-lib';
 import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
 import { ForgedLootItem } from '@/components/ui/LootCard';
@@ -13,7 +12,7 @@ import { forgeImage, isImageFile, sameFormatMime, type OutputMime } from '@/lib/
 import { MAX_CANVAS_PIXELS_LABEL, MAX_IMAGE_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
 import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
 import { PDF_MAX_PAGE_SIDE, fitImagePageSize } from '@/lib/pdfPageSize';
-import { sanitizePdfMetadata } from '@/lib/pdfMetadata';
+import { loadPdfLib } from '@/lib/pdfLib';
 import { useUnmountRef } from '@/components/tools/useUnmountRef';
 
 export function ImagesToPdfWorkspace() {
@@ -64,6 +63,8 @@ export function ImagesToPdfWorkspace() {
     };
 
     try {
+      const { PDFDocument, sanitizePdfMetadata } = await loadPdfLib();
+      if (stopIfCancelled()) return;
       const pdfDoc = await PDFDocument.create();
       let totalInputBytes = 0;
       let scaledPages = 0;
@@ -147,7 +148,7 @@ export function ImagesToPdfWorkspace() {
     } catch (err) {
       if (stopIfCancelled()) return;
       console.error(err);
-      setErrorMsg(err instanceof Error ? err.message : 'สร้างไฟล์ PDF ไม่สำเร็จ');
+      setErrorMsg('สร้างไฟล์ PDF ไม่สำเร็จ กรุณารีเฟรชหน้าแล้วลองใหม่อีกครั้ง');
       setIsCrafting(false);
     }
   };

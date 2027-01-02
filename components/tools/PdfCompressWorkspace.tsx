@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { PDFDocument } from 'pdf-lib';
 import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
 import { ForgedLootItem } from '@/components/ui/LootCard';
@@ -19,7 +18,12 @@ import {
 import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
 import { ENCRYPTED_PDF_MESSAGE, isEncryptedPdfError } from '@/lib/pdfErrors';
 import { PDF_ACCEPT, isPdfFile } from '@/lib/fileTypes';
-import { sanitizePdfMetadata } from '@/lib/pdfMetadata';
+import {
+  PdfCancelledError,
+  compressPdfStructureOnly,
+  keepSmallest,
+} from '@/lib/pdfCompress';
+import { loadPdfLib } from '@/lib/pdfLib';
 import { useUnmountRef } from '@/components/tools/useUnmountRef';
 
 type PdfCompressMode = 'rasterize' | 'structure';
@@ -30,49 +34,6 @@ class PdfRasterizeError extends Error {
     super(message);
     this.name = 'PdfRasterizeError';
   }
-}
-
-/** The user pressed Cancel while a PDF job was running. */
-class PdfCancelledError extends Error {
-  constructor() {
-    super('Cancelled');
-    this.name = 'PdfCancelledError';
-  }
-}
-
-function throwIfPdfCancelled(signal?: AbortSignal) {
-  if (signal?.aborted) throw new PdfCancelledError();
-}
-
-async function compressPdfStructureOnly(
-  file: File,
-  signal?: AbortSignal
-): Promise<ForgedLootItem> {
-  throwIfPdfCancelled(signal);
-  const arrayBuffer = await file.arrayBuffer();
-  throwIfPdfCancelled(signal);
-  // Encrypted PDFs are rejected: pdf-lib cannot decrypt them, and ignoring the
-  // encryption flag would save a corrupted file.
-  const pdfDoc = await PDFDocument.load(arrayBuffer);
-  throwIfPdfCancelled(signal);
-
-  // ล้าง Metadata ส่วนเกิน (รวมวันที่สร้าง/แก้ไข) เพื่อลดขนาดไฟล์โครงสร้าง
-  sanitizePdfMetadata(pdfDoc);
-
-  const bytes = await pdfDoc.save({ useObjectStreams: true });
-  throwIfPdfCancelled(signal);
-  const blob = new Blob([new Uint8Array(bytes)], { type: 'application/pdf' });
-  const baseName = file.name.replace(/\.pdf$/i, '');
-
-  return {
-    id: `${file.name}-${Date.now()}-${Math.random()}`,
-    originalName: file.name,
-    outputName: `${baseName}_forged.pdf`,
-    originalSize: file.size,
-    outputSize: blob.size,
-    blob,
-    note: 'คงข้อความเดิมและล้าง Metadata แล้ว',
-  };
 }
 
 type PdfJsModule = typeof import('pdfjs-dist');
@@ -134,8 +95,10 @@ async function compressPdfByRasterizing(
   };
   throwIfCancelled();
 
-  // โหลด pdfjs-dist เฉพาะฝั่ง Client
+  // โหลด pdfjs-dist และ pdf-lib เฉพาะฝั่ง Client
   const pdfjsLib = await import('pdfjs-dist');
+  throwIfCancelled();
+  const { PDFDocument, sanitizePdfMetadata } = await loadPdfLib();
   throwIfCancelled();
   const { hasStaticFiles, base: pdfjsBase } = await preparePdfWorker(pdfjsLib);
   throwIfCancelled();
@@ -267,42 +230,6 @@ async function compressPdfByRasterizing(
   }
 }
 
-/**
- * A PDF made of page pictures can end up bigger than the original (for example,
- * a text-only document). In that case we try the light mode, and if that does not
- * help either we keep the original file, so the result is never worse than the input.
- * Structure mode does not call this: the user explicitly asked to strip metadata, so
- * its output is kept even when it is not smaller.
- */
-async function keepSmallest(
-  file: File,
-  forged: ForgedLootItem,
-  signal?: AbortSignal
-): Promise<ForgedLootItem> {
-  if (forged.outputSize < file.size) return forged;
-
-  throwIfPdfCancelled(signal);
-  try {
-    const light = await compressPdfStructureOnly(file, signal);
-    throwIfPdfCancelled(signal);
-    if (light.outputSize < file.size) {
-      return { ...light, note: 'ไฟล์ข้อความย่อเป็นภาพแล้วไม่เล็กลง จึงใช้โหมดคงข้อความแทน' };
-    }
-  } catch (err) {
-    if (err instanceof PdfCancelledError || signal?.aborted) throw new PdfCancelledError();
-    // fall through to the original file
-  }
-
-  throwIfPdfCancelled(signal);
-  return {
-    ...forged,
-    outputName: file.name,
-    outputSize: file.size,
-    blob: file,
-    note: 'ไฟล์นี้เล็กที่สุดแล้ว จึงคงไฟล์เดิมไว้ให้ (ไม่ได้ล้าง Metadata)',
-  };
-}
-
 export function PdfCompressWorkspace() {
   const [files, setFiles] = useState<File[]>([]);
   const [mode, setMode] = useState<PdfCompressMode>('rasterize');
@@ -372,29 +299,43 @@ export function PdfCompressWorkspace() {
       }
       const file = files[i];
       try {
-        const forged =
-          mode === 'structure'
-            ? await compressPdfStructureOnly(file, controller.signal)
-            : await compressPdfByRasterizing(
-                file,
-                quality,
-                scale,
-                (fileRatio) => {
-                  if (aborted()) return;
-                  const overall = ((i + fileRatio) / files.length) * 100;
-                  setProgress(Math.round(overall));
-                },
-                controller.signal
-              );
-        if (aborted()) {
-          cancelled = true;
-          break;
+        const itemBase = {
+          id: `${file.name}-${Date.now()}-${Math.random()}`,
+          originalName: file.name,
+          originalSize: file.size,
+        };
+        let best: ForgedLootItem;
+        if (mode === 'structure') {
+          const structure = await compressPdfStructureOnly(file, controller.signal);
+          best = { ...itemBase, ...structure };
+        } else {
+          const forged = await compressPdfByRasterizing(
+            file,
+            quality,
+            scale,
+            (fileRatio) => {
+              if (aborted()) return;
+              const overall = ((i + fileRatio) / files.length) * 100;
+              setProgress(Math.round(overall));
+            },
+            controller.signal
+          );
+          if (aborted()) {
+            cancelled = true;
+            break;
+          }
+          const chosen = await keepSmallest(
+            file,
+            {
+              outputName: forged.outputName,
+              blob: forged.blob,
+              outputSize: forged.outputSize,
+              note: forged.note,
+            },
+            controller.signal
+          );
+          best = { ...forged, ...chosen };
         }
-
-        const best =
-          mode === 'structure'
-            ? forged
-            : await keepSmallest(file, forged, controller.signal);
         if (aborted()) {
           cancelled = true;
           break;
@@ -480,6 +421,8 @@ export function PdfCompressWorkspace() {
       <ToolNotice tone="info">
         โหมดบีบอัดภาพจะเรนเดอร์แต่ละหน้าเป็น JPEG ผ่าน Canvas ไม่เกิน {MAX_CANVAS_PIXELS_LABEL}/หน้า
         • อัปโหลดได้สูงสุด {maxBatchFilesLabel('pdf')} และไม่เกิน {MAX_PDF_LABEL}/ไฟล์
+        • ไฟล์ผลลัพธ์ทุกรูปแบบจะถูกล้าง Metadata และไฟล์แนบ; หากล้าง Metadata แล้วไฟล์ใหญ่กว่าเดิม
+        ระบบจะเลือกไฟล์ที่ล้าง Metadata แล้วที่เล็กที่สุดให้แทน (ไม่คืนไฟล์ต้นฉบับ)
       </ToolNotice>
 
       {inputErrors.map((msg, i) => (
@@ -488,8 +431,8 @@ export function PdfCompressWorkspace() {
 
       {engineFailed && (
         <ToolNotice>
-          โหลดตัวประมวลผล PDF (pdf.js worker) ไม่สำเร็จ ไม่ใช่ปัญหาจากไฟล์ของคุณ
-          ลองรัน <code>npm install</code> (หรือ <code>npm run postinstall</code>) เพื่อคัดลอกไฟล์ แล้วรีสตาร์ตเซิร์ฟเวอร์ (<code>npm run dev</code>) จากนั้นรีเฟรชหน้านี้
+          โหลดตัวประมวลผล PDF ไม่สำเร็จ ไม่ใช่ปัญหาจากไฟล์ของคุณ
+          กรุณารีเฟรชหน้าแล้วลองใหม่อีกครั้ง
         </ToolNotice>
       )}
 

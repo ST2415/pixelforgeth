@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
 import { ForgedLootItem } from '@/components/ui/LootCard';
@@ -40,6 +40,7 @@ export function ImageConvertWorkspace() {
 
   const { playClick, playHammer, playLevelUp } = useSound();
   const unmountedRef = useUnmountRef();
+  const cancelledRef = useRef(false);
 
   // Free the preview images when new results replace the old ones.
   useEffect(() => {
@@ -70,21 +71,18 @@ export function ImageConvertWorkspace() {
     setProgress(5);
     setLootItems([]);
     setErrors([]);
+    cancelledRef.current = false;
 
     const results: ForgedLootItem[] = [];
     const failed: string[] = [];
-    const abortIfUnmounted = () => {
-      if (!unmountedRef.current) return false;
-      revokePreviewUrls(results);
-      return true;
-    };
+    const stopped = () => unmountedRef.current || cancelledRef.current;
 
     for (let i = 0; i < files.length; i++) {
-      if (abortIfUnmounted()) return;
+      if (stopped()) break;
       const file = files[i];
       try {
         const forged = await forgeImage(file, { mime: target, quality: quality / 100 });
-        if (abortIfUnmounted()) return;
+        if (stopped()) break;
         const ext = MIME_EXT[target];
         const sameExt = fileExt(file.name) === ext || (ext === 'jpg' && fileExt(file.name) === 'jpeg');
 
@@ -102,18 +100,32 @@ export function ImageConvertWorkspace() {
         });
         playHammer();
       } catch (err) {
-        if (abortIfUnmounted()) return;
+        if (stopped()) break;
         failed.push(err instanceof Error ? err.message : `แปลง "${file.name}" ไม่สำเร็จ`);
       }
-      if (abortIfUnmounted()) return;
+      if (stopped()) break;
       setProgress(Math.round(((i + 1) / files.length) * 100));
     }
 
-    if (abortIfUnmounted()) return;
+    if (unmountedRef.current) {
+      revokePreviewUrls(results);
+      return;
+    }
+    if (cancelledRef.current) {
+      revokePreviewUrls(results);
+      setLootItems([]);
+      setErrors(['ยกเลิกงานแล้ว']);
+      setIsCrafting(false);
+      return;
+    }
     setErrors(failed);
     setLootItems(results);
     setIsCrafting(false);
     if (results.length > 0) playLevelUp();
+  };
+
+  const handleCancel = () => {
+    cancelledRef.current = true;
   };
 
   const lossy = target !== 'image/png';
@@ -221,7 +233,7 @@ export function ImageConvertWorkspace() {
         </button>
       </div>
 
-      {isCrafting && <PixelProgressBar progress={progress} />}
+      {isCrafting && <PixelProgressBar progress={progress} onCancel={handleCancel} />}
 
       {!isCrafting && (
         <ForgeResults items={lootItems} zipName="pixelforgeth_converted_images.zip" />

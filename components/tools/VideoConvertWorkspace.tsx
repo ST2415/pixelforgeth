@@ -228,7 +228,7 @@ export function VideoConvertWorkspace() {
         setErrorMsg(
           explainFfmpegFailure(getFfmpegLog(), err, {
             fallback:
-              'โหลดเอนจิน FFmpeg ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วรีเฟรชหน้าอีกครั้ง',
+              'โหลดเอนจิน FFmpeg ไม่สำเร็จ กรุณารีเฟรชหน้าแล้วลองใหม่อีกครั้ง',
           })
         );
       }

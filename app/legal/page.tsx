@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { LegalPage, LegalSection } from '@/components/layout/LegalPage';
+import { SITE_COPYRIGHT_YEAR } from '@/lib/legal';
 
 export const metadata: Metadata = {
   title: 'ลิขสิทธิ์และสัญญาอนุญาต (Legal & Licenses)',
@@ -35,7 +36,7 @@ export default function LegalPageRoute() {
       <LegalSection title="ลิขสิทธิ์ของเว็บไซต์">
         <p>
           โค้ดส่วนหน้าเว็บไซต์ PixelForgeth เผยแพร่ภายใต้สัญญาอนุญาต{' '}
-          <a href="/legal/LICENSE.txt">MIT License</a> (Copyright © 2026 ST2415)
+          <a href="/legal/LICENSE.txt">MIT License</a> (Copyright © {SITE_COPYRIGHT_YEAR} ST2415)
           ไฟล์ต้นฉบับและประวัติการพัฒนาเผยแพร่ที่{' '}
           <a href="https://github.com/ST2415/pixelforgeth" rel="noreferrer">
             github.com/ST2415/pixelforgeth

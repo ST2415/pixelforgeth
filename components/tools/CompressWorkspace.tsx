@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
 import { ForgedLootItem } from '@/components/ui/LootCard';
@@ -40,6 +40,7 @@ export function CompressWorkspace() {
 
   const { playClick, playHammer, playLevelUp } = useSound();
   const unmountedRef = useUnmountRef();
+  const cancelledRef = useRef(false);
 
   // ล้าง Preview URLs เมื่อเคลียร์ข้อมูลหรือปิดหน้า
   useEffect(() => {
@@ -72,17 +73,14 @@ export function CompressWorkspace() {
     setLootItems([]);
     setFailedNames([]);
     setInputErrors([]);
+    cancelledRef.current = false;
 
     const results: ForgedLootItem[] = [];
     const failed: string[] = [];
-    const abortIfUnmounted = () => {
-      if (!unmountedRef.current) return false;
-      revokePreviewUrls(results);
-      return true;
-    };
+    const stopped = () => unmountedRef.current || cancelledRef.current;
 
     for (let i = 0; i < files.length; i++) {
-      if (abortIfUnmounted()) return;
+      if (stopped()) break;
       const file = files[i];
       try {
         const sourceMime = knownImageMime(file);
@@ -102,7 +100,7 @@ export function CompressWorkspace() {
             return { width: sourceWidth, height: sourceHeight };
           },
         });
-        if (abortIfUnmounted()) return;
+        if (stopped()) break;
         const forged: ForgedLootItem = {
           id: `${file.name}-${Date.now()}-${Math.random()}`,
           originalName: file.name,
@@ -127,20 +125,34 @@ export function CompressWorkspace() {
         });
         playHammer();
       } catch (err) {
-        if (abortIfUnmounted()) return;
+        if (stopped()) break;
         console.error(err);
         failed.push(file.name);
       }
-      if (abortIfUnmounted()) return;
+      if (stopped()) break;
       const pct = Math.round(((i + 1) / files.length) * 100);
       setProgress(pct);
     }
 
-    if (abortIfUnmounted()) return;
+    if (unmountedRef.current) {
+      revokePreviewUrls(results);
+      return;
+    }
+    if (cancelledRef.current) {
+      revokePreviewUrls(results);
+      setFailedNames([]);
+      setInputErrors(['ยกเลิกงานแล้ว']);
+      setIsCrafting(false);
+      return;
+    }
     setFailedNames(failed);
     setLootItems(results);
     setIsCrafting(false);
     if (results.length > 0) playLevelUp();
+  };
+
+  const handleCancel = () => {
+    cancelledRef.current = true;
   };
 
   return (
@@ -277,7 +289,7 @@ export function CompressWorkspace() {
       </div>
 
       {/* หลอดพลังขณะประมวลผล */}
-      {isCrafting && <PixelProgressBar progress={progress} />}
+      {isCrafting && <PixelProgressBar progress={progress} onCancel={handleCancel} />}
 
       {!isCrafting && <ForgeResults items={lootItems} zipName="pixelforgeth_compressed_images.zip" />}
     </div>

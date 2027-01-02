@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { PDFDocument } from 'pdf-lib';
 import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
 import { ForgedLootItem } from '@/components/ui/LootCard';
@@ -11,7 +10,7 @@ import { ToolNotice } from '@/components/ui/ToolNotice';
 import { useSound } from '@/components/context/SoundContext';
 import { parsePageRanges, rangeLabel } from '@/lib/pdfRanges';
 import { ENCRYPTED_PDF_MESSAGE, isEncryptedPdfError } from '@/lib/pdfErrors';
-import { sanitizePdfMetadata } from '@/lib/pdfMetadata';
+import { loadPdfLib } from '@/lib/pdfLib';
 import { PDF_ACCEPT, isPdfFile } from '@/lib/fileTypes';
 import {
   MAX_PDF_LABEL,
@@ -84,8 +83,15 @@ export function PdfSplitWorkspace() {
     setFile(pdf);
     setErrorMsg(notices.length > 0 ? notices.join(' ') : null);
 
+    const pdfLib = await loadPdfLib().catch(() => null);
+    if (readId !== readIdRef.current) return;
+    if (!pdfLib) {
+      setFile(null);
+      setErrorMsg('โหลดตัวประมวลผล PDF ไม่สำเร็จ กรุณารีเฟรชหน้าแล้วลองใหม่อีกครั้ง');
+      return;
+    }
     try {
-      const doc = await PDFDocument.load(await pdf.arrayBuffer());
+      const doc = await pdfLib.PDFDocument.load(await pdf.arrayBuffer());
       if (readId !== readIdRef.current) return;
       setPageCount(doc.getPageCount());
     } catch (err) {
@@ -156,6 +162,7 @@ export function PdfSplitWorkspace() {
     cancelledRef.current = false;
 
     try {
+      const { PDFDocument, sanitizePdfMetadata } = await loadPdfLib();
       const source = await PDFDocument.load(await file.arrayBuffer());
       if (unmountedRef.current) return;
       if (cancelledRef.current) {

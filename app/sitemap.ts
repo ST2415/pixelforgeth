@@ -1,9 +1,11 @@
 import type { MetadataRoute } from 'next';
 import { siteUrl } from '@/lib/siteUrl';
+import { LEGAL_REVISION_ISO } from '@/lib/legal';
 import { TOOLS_LIST } from '@/lib/toolsRegistry';
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const lastModified = new Date();
+  const legalLastModified = new Date(LEGAL_REVISION_ISO);
 
   const staticRoutes: MetadataRoute.Sitemap = [
     {
@@ -14,25 +16,25 @@ export default function sitemap(): MetadataRoute.Sitemap {
     },
     {
       url: siteUrl('/privacy'),
-      lastModified,
+      lastModified: legalLastModified,
       changeFrequency: 'yearly',
       priority: 0.3,
     },
     {
       url: siteUrl('/licenses'),
-      lastModified,
+      lastModified: legalLastModified,
       changeFrequency: 'yearly',
       priority: 0.3,
     },
     {
       url: siteUrl('/terms'),
-      lastModified,
+      lastModified: legalLastModified,
       changeFrequency: 'yearly',
       priority: 0.3,
     },
     {
       url: siteUrl('/legal'),
-      lastModified,
+      lastModified: legalLastModified,
       changeFrequency: 'yearly',
       priority: 0.3,
     },

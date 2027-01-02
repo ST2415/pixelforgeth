@@ -9,6 +9,7 @@ import { GameProvider } from '@/components/context/GameContext';
 import { GameOverlays } from '@/components/game/GameOverlays';
 import { PixelAmbient } from '@/components/game/PixelAmbient';
 import { SITE_URL } from '@/lib/siteUrl';
+import { SITE_COPYRIGHT_YEAR } from '@/lib/legal';
 
 const pressStart2P = Press_Start_2P({
   weight: '400',
@@ -30,7 +31,7 @@ const prompt = Prompt({
 
 const siteTitle = 'PIXELFORGETH — โรงตีเหล็กจัดการไฟล์พิกเซล 100% Client-Side';
 const siteDescription =
-  'เว็บเครื่องมือย่อขนาดรูปภาพ แปลงไฟล์ รวม/แยก/บีบอัด PDF และตัดต่อวิดีโอในธีมเกม RPG พิกเซล 16-bit ประมวลผลในเบราว์เซอร์ 100% ปลอดภัยไม่ส่งไฟล์ขึ้นเซิร์ฟเวอร์';
+  'เว็บเครื่องมือย่อขนาดรูปภาพ แปลงไฟล์ รวม/แยก/บีบอัด PDF และตัดต่อวิดีโอในธีมเกม RPG พิกเซล 16-bit ประมวลผลในเบราว์เซอร์ ไม่ส่งเนื้อหาไฟล์ขึ้นเซิร์ฟเวอร์';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -103,7 +104,7 @@ export default function RootLayout({
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-pixel text-[10px] text-[#ffd780]">PIXELFORGETH.COM</span>
-                    <span>© 2026 — 16-Bit Client-Side File Forge</span>
+                    <span>© {SITE_COPYRIGHT_YEAR} — 16-Bit Client-Side File Forge</span>
                   </div>
                   <nav aria-label="นโยบายและกฎหมาย" className="flex flex-wrap items-center gap-x-4 gap-y-1">
                     <Link href="/privacy" className="hover:text-white hover:underline">
@@ -121,7 +122,7 @@ export default function RootLayout({
                   </nav>
                 </div>
                 <div className="flex items-center gap-2 text-[#99ff88]">
-                  <span>🛡️ ไฟล์ทั้งหมดประมวลผลในเบราว์เซอร์ของคุณ 100% ไม่มีการส่งขึ้นเซิร์ฟเวอร์</span>
+                  <span>🛡️ ไฟล์ทั้งหมดประมวลผลในเบราว์เซอร์ของคุณ ไม่มีการส่งเนื้อหาไฟล์ขึ้นเซิร์ฟเวอร์</span>
                 </div>
               </div>
             </footer>

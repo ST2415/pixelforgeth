@@ -1,6 +1,10 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { LegalPage, LegalSection } from '@/components/layout/LegalPage';
+import {
+  LEGAL_CONTACTS,
+  LEGAL_GOVERNING_LAW_PLACEHOLDER,
+} from '@/lib/legal';
 
 export const metadata: Metadata = {
   title: 'ข้อกำหนดการใช้งาน (Terms of Use)',
@@ -73,10 +77,39 @@ export default function TermsPage() {
         <p>
           เราอาจปรับปรุงข้อกำหนดนี้เป็นครั้งคราว โดยจะแสดงวันที่อัปเดตล่าสุดไว้ด้านบน
           การใช้งานเว็บไซต์ต่อหลังมีการเปลี่ยนแปลงถือว่าคุณยอมรับข้อกำหนดฉบับใหม่
-          หากมีข้อสงสัย ติดต่อเราได้ผ่าน{' '}
+          หากมีข้อสงสัย ติดต่อเราได้ผ่านช่องทางในหัวข้อ 7 หรือ{' '}
           <a href="https://github.com/ST2415/pixelforgeth" rel="noreferrer">
             GitHub Repository
           </a>
+        </p>
+      </LegalSection>
+
+      <LegalSection title="7. ช่องทางติดต่อ">
+        <ul className="space-y-1">
+          <li>
+            ความช่วยเหลือทั่วไป:{' '}
+            <a href={`mailto:${LEGAL_CONTACTS.support}`}>{LEGAL_CONTACTS.support}</a>
+          </li>
+          <li>
+            คำถามด้านความเป็นส่วนตัว:{' '}
+            <a href={`mailto:${LEGAL_CONTACTS.privacy}`}>{LEGAL_CONTACTS.privacy}</a>
+          </li>
+          <li>
+            แจ้งการใช้งานในทางที่ผิด (Abuse):{' '}
+            <a href={`mailto:${LEGAL_CONTACTS.abuse}`}>{LEGAL_CONTACTS.abuse}</a>
+          </li>
+        </ul>
+        <p>
+          อีเมลด้านบนเป็นช่องทางที่กำหนดไว้ล่วงหน้า (placeholder)
+          จะต้องได้รับการยืนยันก่อนเปิดให้บริการจริง
+        </p>
+      </LegalSection>
+
+      <LegalSection title="8. กฎหมายที่ใช้บังคับและการระงับข้อพิพาท">
+        <p>
+          ข้อกำหนดนี้อยู่ภายใต้กฎหมายของ {LEGAL_GOVERNING_LAW_PLACEHOLDER}
+          และข้อพิพาทใด ๆ ให้อยู่ในเขตอำนาจของศาลในเขตอำนาจดังกล่าว
+          โดยรายละเอียดฉบับสมบูรณ์จะได้รับการยืนยันโดยที่ปรึกษากฎหมายก่อนเปิดให้บริการ
         </p>
       </LegalSection>
     </LegalPage>

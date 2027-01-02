@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useRef, useState } from 'react';
-import { PDFDocument } from 'pdf-lib';
 import { PixelDropzone } from '@/components/ui/PixelDropzone';
 import { PixelProgressBar } from '@/components/ui/PixelProgressBar';
 import { ForgedLootItem } from '@/components/ui/LootCard';
@@ -12,7 +11,7 @@ import { useSound } from '@/components/context/SoundContext';
 import { MAX_PDF_LABEL, partitionByInputLimit } from '@/lib/inputLimits';
 import { maxBatchFilesLabel, partitionByBatchLimit } from '@/lib/limits';
 import { ENCRYPTED_PDF_MESSAGE, isEncryptedPdfError } from '@/lib/pdfErrors';
-import { sanitizePdfMetadata } from '@/lib/pdfMetadata';
+import { loadPdfLib } from '@/lib/pdfLib';
 import { PDF_ACCEPT, isPdfFile } from '@/lib/fileTypes';
 import { useUnmountRef } from '@/components/tools/useUnmountRef';
 
@@ -62,6 +61,8 @@ export function MergePdfWorkspace() {
     };
 
     try {
+      const { PDFDocument, sanitizePdfMetadata } = await loadPdfLib();
+      if (stopIfCancelled()) return;
       const mergedPdf = await PDFDocument.create();
       let totalInputBytes = 0;
       let mergedFiles = 0;

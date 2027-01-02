@@ -6,12 +6,15 @@ import {
 } from '@/lib/ffmpegErrors';
 
 describe('explainFfmpegFailure', () => {
-  it('explains a missing FFmpeg engine before looking at the command log', () => {
+  it('explains a missing FFmpeg engine without exposing internal paths or setup commands', () => {
     const err = new FfmpegEngineError('missing', ['/ffmpeg/hash/ffmpeg-core.wasm']);
     const message = explainFfmpegFailure('', err);
 
-    expect(message).toContain('/ffmpeg/hash/ffmpeg-core.wasm');
-    expect(message).toContain('npm install');
+    expect(message).toContain('เอนจินวิดีโอไม่พร้อมใช้งาน');
+    expect(message).not.toContain('/ffmpeg/hash/ffmpeg-core.wasm');
+    expect(message).not.toContain('npm install');
+    expect(message).not.toContain('public/');
+    expect(message).not.toContain('asset-manifest');
   });
 
   it('detects browser out-of-memory errors', () => {
